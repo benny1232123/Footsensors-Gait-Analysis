@@ -1,106 +1,112 @@
 # ES-18P 足底压力鞋垫 · 步态分析工具链
 
-冠拓电子 ES-18P（18 通道压阻式足底压力鞋垫）的协议解析 + 步态参数提取工具链。
-输入设备原始 39 字节帧或上位机导出的 Excel/CSV，输出支撑时间、步频、分区负荷、
-CoP 轨迹等 30+ 项指标。
+冠拓电子 ES-18P（18 通道压阻式足底压力鞋垫）的协议解析与步态参数提取工具。
+输入设备原始 39 字节帧或上位机导出的 Excel/CSV，输出时间、压力、空间三类共 30 余项指标。
 
 ![实测数据图解](docs/figs/demo_overview.png)
 
-**能测**：支撑/摆动时间、步态周期、步频、支撑相占比、左右对称性、负荷率、
-分区压力占比、足弓指数、CoP 轨迹与幅度、静态平衡。
-**不能测**：步长、步幅、步宽、步速——压力对时间的积分是冲量而非位移，
-需配 IMU（ZUPT）或在地面测距标定。详见 [`docs/测试报告.md`](docs/测试报告.md)。
+*图为 2026-12-03 实测数据（15,890 帧，64 次接触）由 `src/plot_report.py` 生成，图中数值均来自该份数据。*
 
-> 上图为 2026-12-03 本机 BLE 双脚实测（15,890 帧 / 64 次接触 / 步行段 108–166 s），
-> 由 `src/plot_report.py` 从 `data/test_2139_2141.csv` 直接生成，
-> 图中每个数字都来自这份数据，不含文献常数或合成曲线。
+## 能力边界
 
-## 状态
+| 类别 | 参数 |
+|---|---|
+| 时间 | 支撑时间、摆动时间、步态周期、步频、支撑相占比、步态变异性 |
+| 压力 | 峰值/平均总力、负荷率、分区 PTI、足弓指数、接触面积 |
+| 空间 | CoP 轨迹与幅度、分区压力占比、左右对称性、静态平衡 |
+| **不可测** | **步长、步幅、步宽、步速** |
 
-- ✅ 协议解析、标定换算、事件检测、参数提取：24/24 自检通过
-- ✅ 合成数据端到端验证（stance/stride/cadence 复现误差 < 2%）
-- ✅ **实物实测已完成**：15,890 帧 BLE 双脚数据，64 次接触（左 33 / 右 31），
-  结果见 [`docs/实测结果.md`](docs/实测结果.md)
-- ✅ 一页式图解生成器 `src/plot_report.py`（5 面板，见上图）
-- 📋 已跑通 30+ 个参数，完整清单见 [`docs/可测参数清单.md`](docs/可测参数清单.md)
+压力对时间的积分是冲量而非位移，纯压力鞋垫无法给出距离类参数。补足方式：加 IMU 做
+ZUPT 推算，或在地面测量距离后按步数标定。跨脚时间参数（step time、双支撑）需
+同步时间戳版固件，标准版会将相应字段置 `null`。
 
-> ⚠️ **点位布局更正**：18 点的分区**不能**按 P 序号连续切段。24 点阵列是
-> 4 列×6 行、列优先编号（`row = idx % 6`，row0=足跟、row5=前掌），
-> 手册 7.2 的映射本身跳序。详见 `docs/可测参数清单.md` 第 0 节。
+## 实测摘要
 
-## 快速开始
+步行段 108–166 s，15,890 帧，64 次接触（左 33 / 右 31）。
+
+| 指标 | 左 | 右 |
+|---|---|---|
+| 支撑时间 | 1088 ± 263 ms | 1156 ± 292 ms |
+| 支撑相占比 | 64.0% | 69.4% |
+| 分区占比（足跟/中足/前掌） | 42.1 / 22.4 / 35.5 % | 47.3 / 18.3 / 34.4 % |
+| 负荷率（中位） | 1374 N/s | 1024 N/s |
+| 足弓指数 | 0.224 | 0.183 |
+
+步频 36.1 spm，步态周期 1663.6 ms（CV 17.5%）。该时长内为慢速踩踏而非正常步行，
+时间参数反映的是动作本身。峰值总力 0.69 BW，低于正常步行的 1.1–1.3 BW，
+绝对压力值须重新标定后使用，比例类指标不受影响。
+
+## 安装
 
 ```bash
-pip install numpy pandas pytest
-
-# 0. 零数据也能先跑通：生成合成 25 列 Excel（SYNTHETIC，非实测）
-python examples/make_demo_excel.py
-python src/cli.py data/demo_synthetic.xlsx --timestamp-version syncts --output data/demo_cli_out.json
-
-# 1. 厂家标定表拟合一致性检查（用的是内置的 19 组 R↔F 数据，不需要输入文件）
-python src/cli.py --calibrate
-
-# 2. 从上位机 25 列 Excel/CSV 提取参数（换成你的采集文件）
-python src/cli.py data/subject01.xlsx --timestamp-version syncts --output out01.json
-
-# 3. 自动切步行/静止段 + 全部扩展指标（推荐）
-python src/cli.py data/subject01.xlsx --auto-segment --extended \
-  --static-range 40-98 --body-weight-kg 70 --output out01_full.json
-
-# 4. 蓝牙采集必做：先查链路质量，再决定参数可不可信
-python src/cli.py data/户外.csv --quality --period-ms 20
-python src/cli.py data/户外.csv --auto-segment --bridge-gaps 100
-
-# 5. 自检
-python -m pytest tests/ -q
-
-# 6. 出一页式图解（README 顶部那张）
-PYTHONPATH=src python src/plot_report.py data/test_2139_2141.csv \
-  --walk-range 108-166 --body-weight-kg 70 --out docs/figs/demo_overview.png
+pip install -r requirements.txt
 ```
 
-输入 Excel/CSV 需含 `timestamp_ms`、`foot`、`p00..p17`（兼容 `时间戳`/`ts`/`脚位`/`p0` 别名）。
+## 使用
 
-`--auto-segment` 按总力变异系数自动区分步行与静止段，只对最长步行段出参数。
-**强烈建议加上**——整段直接算会把站立当成超长支撑相，步频会掉到个位数。
+```bash
+# 标定表一致性检查（内置 19 组 R↔F 数据，无需输入文件）
+python src/cli.py --calibrate
 
-`--extended` 额外输出触地模式、负荷率、分区 PTI、CoP 轨迹、静态平衡、逐点统计。
+# 提取参数
+python src/cli.py data/subject01.xlsx --timestamp-version syncts -o out01.json
 
-`--quality` 输出链路质量（有效帧率/空隙占比/打戳方式/可用性判定）。BLE 丢包会在
-支撑期中间造成"假归零"，把一次支撑切成两次；先看这个再信参数。
-`--bridge-gaps MS` 把不超过 MS 的短空隙线性插值补齐，更长的保留原样。
+# 自动切分步行/静止段，输出全部扩展指标
+python src/cli.py data/subject01.xlsx --auto-segment --extended \
+  --static-range 40-98 --body-weight-kg 70 -o out01_full.json
 
-**注意**：全 0 压力帧会被**保留**——它们是 swing 期证据。上位机"数据分析"页回放时会跳过这些行，但参数提取不能跳（否则检测不到离地事件）。
+# BLE 采集后先查链路质量，再判断参数可信度
+python src/cli.py data/field.csv --quality --period-ms 20
 
-`--timestamp-version`：标准版采集传 `standard`（跨脚时间参数置 None）；SyncTS 版采集传 `syncts`。
+# 生成图解
+PYTHONPATH=src python src/plot_report.py data/test_2139_2141.csv \
+  --walk-range 108-166 --body-weight-kg 70 -o docs/figs/demo_overview.png
+
+# 自检
+python -m pytest tests/ -q
+```
+
+### 参数
+
+| 参数 | 说明 |
+|---|---|
+| `--auto-segment` | 按总力变异系数切分步行段与静止段，仅对最长步行段出参数。不加则整段统计，站立会被当作超长支撑相 |
+| `--walk-range A-B` / `--static-range A-B` | 手动指定分析区间，单位为相对首帧的秒数 |
+| `--extended` | 输出触地模式、负荷率、分区 PTI、CoP 轨迹、静态平衡、逐点统计 |
+| `--quality` | 输出有效帧率、空隙占比、打戳方式与可用性判定 |
+| `--bridge-gaps MS` | 对不超过 MS 的空隙线性插值，更长的保留原样 |
+| `--period-ms` | 采样周期，与固件 `SETT` 一致 |
+| `--timestamp-version` | `standard`（默认）或 `syncts`；后者才能计算跨脚时间参数 |
+| `-o/--output` | 输出 JSON 路径，缺省打印到 stdout |
+
+### 输入格式
+
+需包含 `timestamp_ms`、`foot`、`p00`–`p17` 三列组，兼容 `时间戳`/`ts`、`脚位`、`p0` 等别名。
+全 0 压力帧必须保留：它们是摆动期的判据，跳过会导致离地事件检测失败。
+
+## 点位布局
+
+24 点阵列按 **4 列 × 6 行、列优先**编号（`idx = col × 6 + row`），实际启用 18 点。
+纵向 `row = idx % 6`，row0 为足跟、row5 为前掌；分区点数为足跟 4、中足 6、前掌 8。
+
+厂家手册 7.2 的 24→18 映射为跳序（`P0←22, P1←23, P2←12 … P14←2`），
+按 P 序号连续切分会把空间上不相邻的点归为同一区，属错误做法。
 
 ## 目录
 
 ```
-src/es18p.py       帧解析/校验/标定换算/点位布局/分区/CoP
-src/config.py      阈值配置（JSON 覆盖，禁硬编码魔数）
-src/gait.py        事件检测 + 基础参数提取
-src/extended.py    扩展参数：触地模式/负荷率/分区PTI/静态平衡/逐点
-src/quality.py     链路质量判定 + 短空隙桥接
-src/plot_report.py 一页式图解（总力/点位/时序/CoP/参数表）
-src/synth.py       合成信号（仅自检用，非实测）
+src/es18p.py       帧解析、校验、标定换算、点位布局、CoP
+src/config.py      阈值配置（支持 JSON 覆盖）
+src/gait.py        事件检测与基础参数
+src/extended.py    扩展指标：触地模式、负荷率、分区 PTI、静态平衡、逐点
+src/quality.py     链路质量判定与短空隙桥接
+src/plot_report.py 一页式图解
+src/synth.py       合成信号（仅自检用）
 src/cli.py         命令行入口
 tests/             24 项自检
-docs/测试报告.md        论文调研 + 能力边界 + 实测协议
-docs/实测结果.md        本机实测数据与结论
-docs/可测参数清单.md    还能测什么（30+ 参数，含口径与实测值）
-docs/实物使用指南.md    硬件连接/标定/采集操作
-docs/figs/              图解输出
-examples/               合成 Excel 演示
-data/                   采集数据与结果 JSON
+docs/              测试报告、实测结果、参数清单、实物使用指南
+data/              采集数据与结果 JSON
 ```
-
-## 时间戳重要提示
-
-ES-18P 的 0xAA 帧**不含时间戳**。标准版上位机左右脚独立打戳，`step time` 和
-`double support` 有 SETT 级误差，工具会将其置 `None` 并给出提示。
-要测跨脚时间参数，需用「串口·左右脚同步时间戳版」（SyncTS）采集，并传
-`--timestamp-version syncts`。
 
 ## 许可
 

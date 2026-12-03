@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", help="JSON 配置文件路径")
     ap.add_argument("--period-ms", type=int, default=None, help="原始帧流采样周期（SETT）")
     ap.add_argument("--timestamp-version", choices=("standard", "syncts"), default="standard")
-    ap.add_argument("--output", help="输出 JSON 路径；不指定则打印到 stdout")
+    ap.add_argument("-o", "--output", help="输出 JSON 路径；不指定则打印到 stdout")
     ap.add_argument("--calibrate", action="store_true", help="用内置压力曲线表拟合标定系数")
     ap.add_argument("--extended", action="store_true", help="额外输出扩展指标（触地模式/负荷率/分区PTI/静态平衡/逐点）")
     ap.add_argument("--auto-segment", action="store_true", help="按总力 CV 自动切步行/静止段，只对步行段出参数")

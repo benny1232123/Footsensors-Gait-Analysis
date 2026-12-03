@@ -89,7 +89,7 @@ def main(argv=None) -> int:
     ap.add_argument("--walk-range", default="108-166")
     ap.add_argument("--static-range", default=None)
     ap.add_argument("--body-weight-kg", type=float, default=70.0)
-    ap.add_argument("--out", default="docs/figs/demo_overview.png")
+    ap.add_argument("-o", "--out", default="docs/figs/demo_overview.png")
     args = ap.parse_args(argv)
 
     config = replace(GaitConfig(), body_weight_kg=args.body_weight_kg)
