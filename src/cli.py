@@ -13,6 +13,7 @@ from config import GaitConfig
 from es18p import Frame, fit_calibration, parse_stream
 from extended import segment_by_activity, slice_by_seconds, static_balance, walking_metrics
 from gait import extract_gait
+from quality import bridge_short_gaps, link_quality
 
 EXCEL_COLUMNS = [f"p{i:02d}" for i in range(18)]
 
@@ -81,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--walk-range", help="手动指定步行段，相对首帧秒数，如 108-164")
     ap.add_argument("--static-range", help="手动指定静止段，相对首帧秒数，如 40-98")
     ap.add_argument("--body-weight-kg", type=float, default=None, help="受试者体重，用于 %BW 阈值（默认取配置 70）")
+    ap.add_argument("--quality", action="store_true", help="输出链路质量报告（帧率/空隙/打戳方式）；户外 BLE 采集后先跑这个")
+    ap.add_argument("--bridge-gaps", type=float, default=None, metavar="MS", help="先补齐不超过 MS 的短空隙再分析（缓解 BLE 丢包造成的假离地）")
     args = ap.parse_args(argv)
 
     config = GaitConfig.from_json(args.config) if args.config else GaitConfig()
@@ -104,6 +107,12 @@ def main(argv: list[str] | None = None) -> int:
         print("错误：未读到任何帧", file=sys.stderr)
         return 2
 
+    # 质量报告必须在任何插值之前算，否则反映的是修过的数据而不是真实链路
+    quality = link_quality(frames, expected_period_ms=config.frame_period_ms) if args.quality else None
+    bridge_stats = None
+    if args.bridge_gaps:
+        frames, bridge_stats = bridge_short_gaps(frames, max_gap_ms=args.bridge_gaps)
+
     # ---- 分段：整段直接算会把站立/停顿当成超长支撑相，步频会掉到个位数 ----
     analysis_frames = frames
     segmentation: dict = {"mode": "whole", "note": "整段分析，未分段"}
@@ -125,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
     result = extract_gait(analysis_frames, config, timestamp_version=args.timestamp_version)
     payload = result.as_dict()
     payload["segmentation"] = segmentation
+
+    if quality is not None:
+        payload["link_quality"] = quality
+    if bridge_stats is not None:
+        payload["gap_bridging"] = bridge_stats
 
     if args.extended:
         payload["extended"] = walking_metrics(analysis_frames, config).as_dict()

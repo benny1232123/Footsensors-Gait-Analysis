@@ -37,7 +37,11 @@ python src/cli.py data/subject01.xlsx --timestamp-version syncts --output out01.
 python src/cli.py data/subject01.xlsx --auto-segment --extended \
   --static-range 40-98 --body-weight-kg 70 --output out01_full.json
 
-# 4. 自检
+# 4. 蓝牙采集必做：先查链路质量，再决定参数可不可信
+python src/cli.py data/户外.csv --quality --period-ms 20
+python src/cli.py data/户外.csv --auto-segment --bridge-gaps 100
+
+# 5. 自检
 python -m pytest tests/ -q
 ```
 
@@ -47,6 +51,10 @@ python -m pytest tests/ -q
 **强烈建议加上**——整段直接算会把站立当成超长支撑相，步频会掉到个位数。
 
 `--extended` 额外输出触地模式、负荷率、分区 PTI、CoP 轨迹、静态平衡、逐点统计。
+
+`--quality` 输出链路质量（有效帧率/空隙占比/打戳方式/可用性判定）。BLE 丢包会在
+支撑期中间造成"假归零"，把一次支撑切成两次；先看这个再信参数。
+`--bridge-gaps MS` 把不超过 MS 的短空隙线性插值补齐，更长的保留原样。
 
 **注意**：全 0 压力帧会被**保留**——它们是 swing 期证据。上位机"数据分析"页回放时会跳过这些行，但参数提取不能跳（否则检测不到离地事件）。
 

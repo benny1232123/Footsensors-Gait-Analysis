@@ -262,3 +262,69 @@ def test_region_points_cover_all_and_ordered():
     assert all(POINT_ROW[p] <= 1 for p in hind)
     assert all(2 <= POINT_ROW[p] <= 3 for p in mid)
     assert all(POINT_ROW[p] >= 4 for p in fore)
+
+
+# ---------------------------------------------------------------- 链路质量
+
+def _mk(ts: float, foot: str, val: float = 1000.0):
+    from es18p import Frame
+
+    return Frame(timestamp_ms=float(ts), foot=foot, values=np.full(18, float(val)))
+
+
+def test_link_quality_flags_arrival_stamps_and_gaps():
+    """抖动大 + 存在空隙 -> stamp_mode=arrival，且空隙被计入。"""
+    from quality import link_quality
+
+    frames = []
+    for foot in ("left", "right"):
+        for i in range(90):
+            # 9 ms 标称、±3 ms 抖动，模拟 BLE notify 到达时间打戳
+            frames.append(_mk(i * 9 + (i % 7) * 1.0, foot))
+        # 中间插一个 300 ms 空隙
+        frames.append(_mk(90 * 9 + 300, foot))
+        frames.append(_mk(90 * 9 + 309, foot))
+    q = link_quality(frames, expected_period_ms=20)
+    assert q["stamp_mode"] == "arrival", q["stamp_mode"]
+    assert q["per_foot"]["left"]["gap_count"] >= 1, q["per_foot"]["left"]
+    assert q["verdict"] in ("degraded", "unusable"), q["verdict"]
+    assert q["period_matches_setting"] is False
+
+
+def test_link_quality_detects_periodic_stamps():
+    """严格等间隔 -> stamp_mode=periodic（丢包会压缩时间轴，需另外告警）。"""
+    from quality import link_quality
+
+    frames = [_mk(i * 20, f) for f in ("left", "right") for i in range(60)]
+    q = link_quality(frames, expected_period_ms=20)
+    assert q["stamp_mode"] == "periodic", q["stamp_mode"]
+    assert q["period_matches_setting"] is True
+    assert any("等间隔" in n for n in q["notes"])
+
+
+def test_bridge_short_gaps_inserts_interpolated_frames():
+    """10 ms 采样中间缺 100 ms -> 应插入 9 帧线性插值。"""
+    from quality import bridge_short_gaps
+
+    frames = [_mk(i * 10, "left", 0.0) for i in range(5)]
+    frames.append(_mk(140, "left", 1000.0))
+    out, st = bridge_short_gaps(frames, max_gap_ms=200)
+    assert st["bridged_gaps"] == 1, st
+    assert st["inserted_frames"] == 9, st
+    assert len(out) == len(frames) + 9
+    # 插值帧的压力应落在两端之间
+    mid = [f for f in out if 40 < f.timestamp_ms < 140]
+    assert len(mid) == 9
+    assert all(0.0 < f.values[0] < 1000.0 for f in mid)
+
+
+def test_bridge_leaves_long_gaps_alone():
+    """超过 max_gap_ms 的空隙是真丢了一段，不许插值伪造数据。"""
+    from quality import bridge_short_gaps
+
+    frames = [_mk(i * 10, "left", 0.0) for i in range(5)]
+    frames.append(_mk(540, "left", 1000.0))
+    out, st = bridge_short_gaps(frames, max_gap_ms=200)
+    assert st["inserted_frames"] == 0, st
+    assert st["left_as_is_gaps"] == 1, st
+    assert len(out) == len(frames)
