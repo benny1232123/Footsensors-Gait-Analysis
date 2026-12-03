@@ -1,0 +1,15 @@
+{
+  "frame_period_ms": 50,
+  "min_pressure_g": 50.0,
+  "body_weight_kg": 70.0,
+  "contact_frac_bw": 0.05,
+  "release_frac_bw": 0.03,
+  "heel_forefoot_ratio": 0.6,
+  "min_stance_ms": 200,
+  "max_stance_ms": 2000,
+  "min_swing_ms": 100,
+  "max_swing_ms": 1500,
+  "event_hysteresis_frames": 2,
+  "max_stride_ms": 2500,
+  "min_valid_strides": 5
+}
