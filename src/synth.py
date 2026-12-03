@@ -20,7 +20,14 @@ def synth_gait_frames(
     noise_g: float = 300.0,
     seed: int = 42,
 ) -> list[Frame]:
-    """生成左右交替的 M 形足底压力曲线（跟峰-中谷-掌峰）。
+    """生成左右交替的足底压力曲线，各分区**不同相位**。
+
+    关键：足跟区峰值在支撑早期（u≈0.15）、前掌区在晚期（u≈0.80）、足弓居中。
+    这样 CoP 才会真的从足跟迁移到前掌——若像早期版本那样所有点同相位，
+    CoP 轨迹恒在中心不动，`cop_ap_travel` 和触地模式都没法自检。
+
+    分区权重按 POINT_ROW 分配：足跟 4 点共 0.42、足弓 6 点共 0.12、前掌 8 点共 0.46，
+    合计 1.0，保证 18 点总和仍等于该时刻的总体力。
 
     返回帧列表，p00..p17 为压力值（g），可直接喂 extract_gait。
     """
@@ -30,40 +37,38 @@ def synth_gait_frames(
     total_ms = int(n_steps * step_ms + stride_ms)
     t = np.arange(0, total_ms, period_ms, dtype=np.float64)
 
-    frames: list[Frame] = []
-    stance_frac = stance_ms / stride_ms
+    # 分区 -> (相位中心, 宽度, 组总权重, 组内点数)
+    from es18p import POINT_ROW
 
-    for foot, foot_byte in (("left", 0x01), ("right", 0x02)):
-        phase_offset = 0.0 if foot == "left" else step_ms
-        # 每次着地的起始时刻
+    def point_weight(p: int) -> tuple[float, float, float]:
+        r = POINT_ROW[p]
+        if r <= 1:      # 足跟
+            return 0.15, 0.13, 0.42 / 4
+        if r <= 3:      # 足弓
+            return 0.48, 0.20, 0.12 / 6
+        return 0.80, 0.16, 0.46 / 8  # 前掌
+
+    frames: list[Frame] = []
+    for foot, phase_offset in (("left", 0.0), ("right", step_ms)):
         starts = np.arange(-phase_offset, total_ms + stride_ms, stride_ms)
-        total = np.zeros_like(t)
+        mat = np.zeros((t.size, 18))
         for s in starts:
             u = (t - s) / stance_ms
-            in_stance = (u >= 0) & (u <= 1)
-            # 双峰 M 形：跟峰 u=0.15，掌峰 u=0.80，中间谷
-            m = (
-                0.75 * np.exp(-((u - 0.15) / 0.13) ** 2)
-                + 1.0 * np.exp(-((u - 0.80) / 0.16) ** 2)
-                + 0.18
-            )
-            total[in_stance] += peak_g * m[in_stance]
-        total += rng.normal(0, noise_g, size=t.size)
-        total = np.maximum(total, 0)
-        total[total < 0.01 * body_weight_g] = 0.0
+            ins = (u >= 0) & (u <= 1)
+            if not ins.any():
+                continue
+            uu = np.clip(u, 0.0, 1.0)
+            for p in range(18):
+                mu, sigma, w = point_weight(p)
+                mat[:, p] += np.where(ins, peak_g * w * (np.exp(-((uu - mu) / sigma) ** 2) + 0.10), 0.0)
 
-        # 分布到 18 点：前掌 6 点占 0.5，足弓 6 点占 0.08，足跟 6 点占 0.42
-        weights = np.array([0.5 / 6] * 6 + [0.08 / 6] * 6 + [0.42 / 6] * 6)
+        mat += rng.normal(0, noise_g, size=mat.shape)
+        mat = np.maximum(mat, 0)
+        rowsum = mat.sum(axis=1)
+        mat[rowsum < 0.01 * body_weight_g] = 0.0
+
         for i, ts in enumerate(t):
-            p = total[i] * weights * (1 + rng.normal(0, 0.05, 18))
-            p = np.maximum(p, 0)
-            frames.append(
-                Frame(
-                    timestamp_ms=float(ts),
-                    foot=foot,
-                    values=p,
-                )
-            )
+            frames.append(Frame(timestamp_ms=float(ts), foot=foot, values=mat[i]))
 
     frames.sort(key=lambda f: f.timestamp_ms)
     return frames

@@ -13,6 +13,9 @@ from config import GaitConfig
 from es18p import (
     DEFAULT_GAIN,
     DEFAULT_OFFSET,
+    POINT_COL,
+    POINT_ROW,
+    REGION_POINTS,
     SOURCE_INDEX_24_TO_18,
     checksum,
     center_of_pressure,
@@ -94,15 +97,38 @@ def test_24_to_18_mapping_is_permutation_subset():
     assert max(SOURCE_INDEX_24_TO_18) == 23
 
 
+def test_point_layout_matches_manual_mapping():
+    """24 点阵列是 4 列×6 行、列优先编号（idx = col*6 + row）。
+
+    回归点：曾误按 P 序号连续切段（P0-5 前掌 / P6-11 中足 / P12-17 足跟），
+    但手册 7.2 的映射本身是跳序的，那样切会把足跟点算进前掌。
+    """
+    for p, idx in enumerate(SOURCE_INDEX_24_TO_18):
+        assert POINT_ROW[p] == idx % 6
+        assert POINT_COL[p] == idx // 6
+        assert 0 <= POINT_ROW[p] <= 5
+        assert 0 <= POINT_COL[p] <= 3
+    # 三个解剖区互不重叠且覆盖全部 18 点
+    all_pts = set(REGION_POINTS["hindfoot"]) | set(REGION_POINTS["midfoot"]) | set(REGION_POINTS["forefoot"])
+    assert all_pts == set(range(18))
+    assert len(REGION_POINTS["hindfoot"]) + len(REGION_POINTS["midfoot"]) + len(REGION_POINTS["forefoot"]) == 18
+
+
 def test_cop_normalized_range():
+    # 只在 row>=4（前掌端）加载 -> 纵向接近 0
     p = np.zeros(18)
-    p[:6] = 100  # 全在前掌 -> 纵向 0
+    for i in range(18):
+        if POINT_ROW[i] >= 4:
+            p[i] = 100
     cop = center_of_pressure(p)
-    assert cop[0] == 0.0
+    assert cop[0] < 0.2, f"forefoot-only cop_ap={cop[0]}"
+    # 只在 row<=1（足跟端）加载 -> 纵向接近 1
     p = np.zeros(18)
-    p[12:] = 100  # 全在足跟 -> 纵向 1
+    for i in range(18):
+        if POINT_ROW[i] <= 1:
+            p[i] = 100
     cop = center_of_pressure(p)
-    assert cop[0] == 1.0
+    assert cop[0] > 0.8, f"hindfoot-only cop_ap={cop[0]}"
 
 
 def test_gait_extract_temporal_params_synthetic():
@@ -153,3 +179,86 @@ def test_standard_timestamp_disables_cross_foot_params():
     result = extract_gait(frames, timestamp_version="standard")
     assert result.temporal["step_time_mean_ms"] is None
     assert result.temporal["double_support_mean_ms"] is None
+
+
+# ---------------------------------------------------------------- 扩展指标
+
+def test_synth_cop_travels_heel_to_forefoot():
+    """合成数据足跟早峰、前掌晚峰 -> CoP 纵向位移必须为正（足跟->前掌）。"""
+    from extended import cop_dynamics
+
+    frames = synth_gait_frames(n_steps=6, period_ms=20)
+    seq = [f for f in frames if f.foot == "left"]
+    # 取第一次接触段
+    totals = np.array([f.values.sum() for f in seq])
+    active = totals > 0.05 * 70000
+    start = int(np.argmax(active))
+    end = start
+    while end < len(seq) and active[end]:
+        end += 1
+    seg = seq[start:end]
+    assert len(seg) > 10
+    cd = cop_dynamics(seg, GaitConfig())
+    assert cd["cop_ap_travel_norm"] > 0.1, f"CoP 未从足跟移向前掌: {cd}"
+
+
+def test_synth_foot_strike_is_rearfoot():
+    """合成曲线足跟 u=0.15 先达阈、前掌 u=0.80 后达阈 -> 应判后跟着地。"""
+    from extended import classify_foot_strike
+
+    frames = synth_gait_frames(n_steps=6, period_ms=20)
+    seq = [f for f in frames if f.foot == "left"]
+    totals = np.array([f.values.sum() for f in seq])
+    active = totals > 0.05 * 70000
+    start = int(np.argmax(active))
+    end = start
+    while end < len(seq) and active[end]:
+        end += 1
+    mode, dt = classify_foot_strike(seq[start:end], GaitConfig())
+    assert mode == "rearfoot", f"mode={mode} dt={dt}"
+    assert dt is not None and dt > 0
+
+
+def test_loading_rate_is_positive():
+    """回归点：曾在支撑期整段上取 20%/80% 首末索引，落到下降段，斜率算成负数。"""
+    from extended import walking_metrics
+
+    frames = synth_gait_frames(n_steps=8, period_ms=20, stance_ms=350, cadence_spm=110)
+    res = walking_metrics(frames, GaitConfig())
+    for foot in ("left", "right"):
+        key = f"{foot}_loading_rate_N_per_s_median"
+        if key in res.walk:
+            assert res.walk[key] > 0, f"{key}={res.walk[key]} 应为正"
+
+
+def test_segment_by_activity_finds_walk_and_static():
+    """步行 + 恒定站立拼接，应切出至少一个 walk 段和一个 static 段。"""
+    from es18p import Frame
+    from extended import segment_by_activity
+
+    walk = synth_gait_frames(n_steps=24, period_ms=20)
+    t_end = max(f.timestamp_ms for f in walk)
+    static = [
+        Frame(timestamp_ms=t_end + 20 * (i + 1), foot="left", values=np.full(18, 400.0))
+        for i in range(300)
+    ] + [
+        Frame(timestamp_ms=t_end + 20 * (i + 1), foot="right", values=np.full(18, 400.0))
+        for i in range(300)
+    ]
+    frames = sorted(walk + static, key=lambda f: f.timestamp_ms)
+    segs = segment_by_activity(frames, window_s=2.0)
+    labels = {s["label"] for s in segs}
+    assert "walk" in labels, segs
+    assert "static" in labels, segs
+
+
+def test_region_points_cover_all_and_ordered():
+    """足跟、足弓、前掌三组必须无重叠、覆盖 18 点，且行号顺序递增。"""
+    hind = set(REGION_POINTS["hindfoot"])
+    mid = set(REGION_POINTS["midfoot"])
+    fore = set(REGION_POINTS["forefoot"])
+    assert not (hind & mid) and not (hind & fore) and not (mid & fore)
+    assert hind | mid | fore == set(range(18))
+    assert all(POINT_ROW[p] <= 1 for p in hind)
+    assert all(2 <= POINT_ROW[p] <= 3 for p in mid)
+    assert all(POINT_ROW[p] >= 4 for p in fore)

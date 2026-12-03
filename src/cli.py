@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from config import GaitConfig
 from es18p import Frame, fit_calibration, parse_stream
+from extended import segment_by_activity, slice_by_seconds, static_balance, walking_metrics
 from gait import extract_gait
 
 EXCEL_COLUMNS = [f"p{i:02d}" for i in range(18)]
@@ -22,10 +24,15 @@ def load_excel(
     config: GaitConfig = GaitConfig(),
     drop_zero_frames: bool = False,
 ) -> list[Frame]:
-    """读取上位机导出的 25 列 Excel（timestamp_ms / time_local / foot / p00..p17）。"""
+    """读取上位机导出的 25 列 Excel/CSV（timestamp_ms / time_local / foot / p00..p17）。"""
     import pandas as pd
 
-    df = pd.read_excel(path, sheet_name=0)
+    p = Path(path)
+    if p.suffix.lower() in (".csv", ".txt"):
+        # 上位机导出的 CSV 常带 BOM
+        df = pd.read_csv(p, encoding="utf-8-sig")
+    else:
+        df = pd.read_excel(p, sheet_name=0)
     cols = {c.lower(): c for c in df.columns}
     if "timestamp_ms" not in cols:
         raise ValueError("Excel 缺少 timestamp_ms 列")
@@ -69,9 +76,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timestamp-version", choices=("standard", "syncts"), default="standard")
     ap.add_argument("--output", help="输出 JSON 路径；不指定则打印到 stdout")
     ap.add_argument("--calibrate", action="store_true", help="用内置压力曲线表拟合标定系数")
+    ap.add_argument("--extended", action="store_true", help="额外输出扩展指标（触地模式/负荷率/分区PTI/静态平衡/逐点）")
+    ap.add_argument("--auto-segment", action="store_true", help="按总力 CV 自动切步行/静止段，只对步行段出参数")
+    ap.add_argument("--walk-range", help="手动指定步行段，相对首帧秒数，如 108-164")
+    ap.add_argument("--static-range", help="手动指定静止段，相对首帧秒数，如 40-98")
+    ap.add_argument("--body-weight-kg", type=float, default=None, help="受试者体重，用于 %BW 阈值（默认取配置 70）")
     args = ap.parse_args(argv)
 
     config = GaitConfig.from_json(args.config) if args.config else GaitConfig()
+    if args.body_weight_kg:
+        config = replace(config, body_weight_kg=args.body_weight_kg)
     fmt = args.format or ("raw" if args.input.lower().endswith(".bin") else "excel")
 
     if args.calibrate:
@@ -86,15 +100,54 @@ def main(argv: list[str] | None = None) -> int:
         frames = parse_stream(Path(args.input).read_bytes(), args.period_ms or config.frame_period_ms)
     else:
         frames = load_excel(args.input, config=config)
+    if not frames:
+        print("错误：未读到任何帧", file=sys.stderr)
+        return 2
 
-    result = extract_gait(frames, config, timestamp_version=args.timestamp_version)
-    payload = json.dumps(result.as_dict(), indent=2, ensure_ascii=False)
+    # ---- 分段：整段直接算会把站立/停顿当成超长支撑相，步频会掉到个位数 ----
+    analysis_frames = frames
+    segmentation: dict = {"mode": "whole", "note": "整段分析，未分段"}
+    if args.walk_range:
+        a, b = _parse_range(args.walk_range)
+        analysis_frames = slice_by_seconds(frames, a, b)
+        segmentation = {"mode": "manual", "walk_range_s": [a, b], "n_frames": len(analysis_frames)}
+    elif args.auto_segment:
+        segs = segment_by_activity(frames)
+        walks = [s for s in segs if s["label"] == "walk"]
+        segmentation = {"mode": "auto", "segments": segs}
+        if walks:
+            best = max(walks, key=lambda s: s["end_s"] - s["start_s"])
+            analysis_frames = slice_by_seconds(frames, best["start_s"], best["end_s"])
+            segmentation["used_walk_range_s"] = [best["start_s"], best["end_s"]]
+        else:
+            segmentation["warning"] = "未识别出步行段，退回整段分析"
+
+    result = extract_gait(analysis_frames, config, timestamp_version=args.timestamp_version)
+    payload = result.as_dict()
+    payload["segmentation"] = segmentation
+
+    if args.extended:
+        payload["extended"] = walking_metrics(analysis_frames, config).as_dict()
+        if args.static_range:
+            sa, sb = _parse_range(args.static_range)
+            payload["static"] = static_balance(slice_by_seconds(frames, sa, sb))
+
+    text = json.dumps(payload, indent=2, ensure_ascii=False)
     if args.output:
-        Path(args.output).write_text(payload, encoding="utf-8")
+        Path(args.output).write_text(text, encoding="utf-8")
         print(f"written: {args.output}")
     else:
-        print(payload)
+        print(text)
     return 0
+
+
+def _parse_range(s: str) -> tuple[float, float]:
+    """解析 `108-164` 形式的秒数区间。"""
+    try:
+        a, b = s.split("-")
+        return float(a), float(b)
+    except ValueError as e:
+        raise SystemExit(f"--walk-range/--static-range 需要 `起-止` 秒数，例如 108-164，收到: {s}") from e
 
 
 if __name__ == "__main__":

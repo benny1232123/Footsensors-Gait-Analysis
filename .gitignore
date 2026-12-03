@@ -2,7 +2,13 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+
+# 采集数据：默认不入库，只保留报告引用的那份实测数据
 data/*.xlsx
 data/*.csv
 data/*.bin
+!data/test_2139_2141.csv
+
+# 结果 JSON：只保留完整输出，中间产物不入库
 out*.json
+!data/out_full.json

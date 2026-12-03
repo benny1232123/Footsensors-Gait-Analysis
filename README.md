@@ -8,9 +8,15 @@
 
 ## 状态
 
-- ✅ 协议解析、标定换算、事件检测、参数提取：13/13 自检通过
+- ✅ 协议解析、标定换算、事件检测、参数提取：20/20 自检通过
 - ✅ 合成数据端到端验证（stance/stride/cadence 复现误差 < 2%）
-- ⚠️ **实物实测待执行**：仓库内暂无采集数据。把 Excel/CSV/bin 放进 `data/` 后可出真实报告
+- ✅ **实物实测已完成**：15890 帧 BLE 双脚数据，57 次接触，结果见
+  [`docs/实测结果.md`](docs/实测结果.md)
+- 📋 已跑通 30+ 个参数，完整清单见 [`docs/可测参数清单.md`](docs/可测参数清单.md)
+
+> ⚠️ **点位布局更正**：18 点的分区**不能**按 P 序号连续切段。24 点阵列是
+> 4 列×6 行、列优先编号（`row = idx % 6`，row0=足跟、row5=前掌），
+> 手册 7.2 的映射本身跳序。详见 `docs/可测参数清单.md` 第 0 节。
 
 ## 快速开始
 
@@ -24,14 +30,23 @@ python src/cli.py data/demo_synthetic.xlsx --timestamp-version syncts --output d
 # 1. 厂家标定表拟合一致性检查
 python src/cli.py --calibrate data/dummy.xlsx
 
-# 2. 从上位机 25 列 Excel 提取参数（换成你的采集文件）
+# 2. 从上位机 25 列 Excel/CSV 提取参数（换成你的采集文件）
 python src/cli.py data/subject01.xlsx --timestamp-version syncts --output out01.json
 
-# 3. 自检
+# 3. 自动切步行/静止段 + 全部扩展指标（推荐）
+python src/cli.py data/subject01.xlsx --auto-segment --extended \
+  --static-range 40-98 --body-weight-kg 70 --output out01_full.json
+
+# 4. 自检
 python -m pytest tests/ -q
 ```
 
-输入 Excel 需含 `timestamp_ms`、`foot`、`p00..p17`（兼容 `时间戳`/`ts`/`脚位`/`p0` 别名）。
+输入 Excel/CSV 需含 `timestamp_ms`、`foot`、`p00..p17`（兼容 `时间戳`/`ts`/`脚位`/`p0` 别名）。
+
+`--auto-segment` 按总力变异系数自动区分步行与静止段，只对最长步行段出参数。
+**强烈建议加上**——整段直接算会把站立当成超长支撑相，步频会掉到个位数。
+
+`--extended` 额外输出触地模式、负荷率、分区 PTI、CoP 轨迹、静态平衡、逐点统计。
 
 **注意**：全 0 压力帧会被**保留**——它们是 swing 期证据。上位机"数据分析"页回放时会跳过这些行，但参数提取不能跳（否则检测不到离地事件）。
 
@@ -40,14 +55,19 @@ python -m pytest tests/ -q
 ## 目录
 
 ```
-src/es18p.py     帧解析/校验/标定换算/分区/CoP
+src/es18p.py     帧解析/校验/标定换算/点位布局/分区/CoP
 src/config.py    阈值配置（JSON 覆盖，禁硬编码魔数）
-src/gait.py      事件检测 + 参数提取
+src/gait.py      事件检测 + 基础参数提取
+src/extended.py  扩展参数：触地模式/负荷率/分区PTI/静态平衡/逐点
 src/synth.py     合成信号（仅自检用，非实测）
 src/cli.py       命令行入口
-tests/           13 项自检
-docs/测试报告.md  论文调研 + 能力边界 + 实测协议
-data/demo_syncts.json  合成数据演示输出（SYNTHETIC）
+tests/           15 项自检
+docs/测试报告.md        论文调研 + 能力边界 + 实测协议
+docs/实测结果.md        本机实测数据与结论
+docs/可测参数清单.md    还能测什么（30+ 参数，含口径与实测值）
+docs/实物使用指南.md    硬件连接/标定/采集操作
+examples/               合成 Excel 演示
+data/                   采集数据与结果 JSON
 ```
 
 ## 时间戳重要提示

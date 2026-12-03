@@ -143,8 +143,13 @@ def _build_contact(
     # toe-off 近似：前掌峰值时刻（真正的 toe-off 需更高采样率或足尖独立测点）
     toe_off_ms = float(times[int(np.argmax(fore))]) if fore.size else None
 
-    cop0 = center_of_pressure(seg[0][2])
-    cop1 = center_of_pressure(seg[-1][2])
+    # CoP 首末必须取**有效承重帧**：接触段按设计含阈值穿越帧，离地瞬间只剩
+    # 足跟残余压力（或全零），直接用 seg[0]/seg[-1] 会把 cop_end 拉到足跟端，
+    # 使"从足跟移向前掌"的轨迹方向反转。
+    load_ok = totals >= 0.10 * peak_total
+    valid = [s for s, k in zip(seg, load_ok) if k] or seg
+    cop0 = center_of_pressure(valid[0][2])
+    cop1 = center_of_pressure(valid[-1][2])
 
     # PTI：梯形积分，单位 g·ms
     pti = float(np.trapezoid(totals, times)) if times.size > 1 else 0.0

@@ -27,15 +27,33 @@ N_POINTS = 18
 DEFAULT_GAIN = 452137.0
 DEFAULT_OFFSET = 800.0
 
-# 24 点逻辑下标 -> 18 点上传序列（手册 7.2）。用于从 24 通道原始数据重建 P0..P17。
+# 24 点逻辑下标 -> 18 点上传序列（通信协议手册 7.2）。用于从 24 通道原始数据重建 P0..P17。
 SOURCE_INDEX_24_TO_18 = (22, 23, 12, 13, 14, 15, 16, 17, 6, 7, 8, 9, 10, 11, 2, 3, 4, 5)
 
-# 按 P 编号的足部分区（串口版上位机手册 6.3）
-REGION_SLICES = {
-    "forefoot": slice(0, 6),   # p00..p05 前掌及趾区
-    "midfoot": slice(6, 12),   # p06..p11 中足弓区
-    "hindfoot": slice(12, 18),  # p12..p17 足跟及后掌区
+# ---- 24 点阵列的物理布局（关键，勿按 P 序号顺序切段）----
+# 阵列是 4 列 × 6 行、**列优先**编号：idx = col * 6 + row，因此 row = idx % 6，col = idx // 6。
+# 依据两条：
+#   1) 手册 7.2 的映射表本身是跳序的（P0←[22] P2←[12] P10←[8] …），
+#      24 点里 0,1,18,19,20,21 六个被跳过（正好是外侧足弓与内侧足跟/足弓处不贴点）。
+#   2) 实测反推（data/test_2139_2141.csv，15890 帧）：按本布局分组后，
+#      各点「支撑期峰值相对时刻」随 row 严格单调递增——
+#      row0=0.35（足跟触地最早）… row5=0.63（前掌蹬离最晚），18/18 点无例外。
+#      若改按 idx//4 解释，同组内峰值时刻跨越 0.36~0.62，自相矛盾。
+# row0 = 足跟端，row5 = 前掌/趾端；col0..col3 为横向（哪侧待按压试验确认）。
+POINT_ROW = tuple(idx % 6 for idx in SOURCE_INDEX_24_TO_18)   # 0=足跟 … 5=前掌
+POINT_COL = tuple(idx // 6 for idx in SOURCE_INDEX_24_TO_18)  # 0..3 横向
+N_ROWS = 6
+N_COLS = 4
+
+# 按 row 分区的足部解剖区。点数 4/6/8 —— 足跟点最少（该处阵列本就稀疏），
+# 与"前掌承重面积大"一致。
+REGION_POINTS = {
+    "hindfoot": tuple(p for p in range(N_POINTS) if POINT_ROW[p] <= 1),
+    "midfoot": tuple(p for p in range(N_POINTS) if 2 <= POINT_ROW[p] <= 3),
+    "forefoot": tuple(p for p in range(N_POINTS) if POINT_ROW[p] >= 4),
 }
+# 兼容旧调用方：按 P 序号切段的写法已废弃，保留属性名指向点元组。
+REGION_SLICES = REGION_POINTS
 
 # 逐点标定死区（手册 4.5）：0 < y < 20 输出 0；曲线模式死区为 3 g
 DEADBAND_PER_POINT_G = 20.0
@@ -172,28 +190,40 @@ def fit_calibration(r_kohm: Iterable[float], force_g: Iterable[float]):
 
 
 def region_pressure(p: np.ndarray) -> dict[str, float]:
-    """按足部分区汇总压力（g）：前掌 / 足弓 / 足跟 / 全脚。"""
-    return {
-        "forefoot": float(np.sum(p[REGION_SLICES["forefoot"]])),
-        "midfoot": float(np.sum(p[REGION_SLICES["midfoot"]])),
-        "hindfoot": float(np.sum(p[REGION_SLICES["hindfoot"]])),
-        "total": float(np.sum(p)),
-    }
+    """按足部分区汇总压力（g）：前掌 / 足弓 / 足跟 / 全脚。
+
+    分区依据 24 点阵列的行号（见 POINT_ROW），不是 P 序号的连续切段。
+    """
+    p = np.asarray(p, dtype=np.float64)
+    out = {name: float(np.sum(p[list(pts)])) for name, pts in REGION_POINTS.items()}
+    out["total"] = float(np.sum(p))
+    return out
+
+
+def arch_index(p: np.ndarray) -> float:
+    """足弓指数（Cavanagh & Rodgers 1986 定义）：中足 / 全足。
+
+    人体测量学判读：<0.21 高足弓；0.21–0.26 正常；>0.26 扁平足。
+    注意：本设备中足以 row2–row3 近似，与足印法（足印长度三等分的中间段）
+    不是同一测量口径，数值只能做**同设备纵向对比**，不可直接套外部常模。
+    """
+    r = region_pressure(p)
+    return r["midfoot"] / r["total"] if r["total"] > 0 else float("nan")
 
 
 def center_of_pressure(p: np.ndarray) -> tuple[float, float]:
-    """压力中心（P 编号空间，非物理坐标）。
+    """压力中心（归一化坐标）。
 
-    手册只给测点编号映射，不给各点物理 (x,y) 坐标；这里用 P0..P17 的
-    网格序号作近似坐标。如需厘米级 COP，须用尺寸图补测点物理坐标。
+    用 24 点阵列的真实行/列号计算，不再用"P 序号均分"的近似（那会把跳序的
+    P 编号当成有序空间布局，导致 CoP 系统性偏移）。
     返回 (longitudinal, lateral)：纵向 0=前掌端 1=足跟端，横向归一到 [0,1]。
+    未换算为毫米——手册只给测点编号，不给各点物理坐标；临床判读需先补测
+    点位间距（见尺寸图），否则只能做同被试/同设备的相对比较。
     """
     p = np.asarray(p, dtype=np.float64)
-    # 手册映射顺序：P0..P5 前掌, P6..P11 足弓, P12..P17 足跟 -> 纵向 0..1
-    long_coord = np.repeat([0.0, 0.5, 1.0], 6)
-    # 18 点按 6 组×3 列的排列近似横向位置
-    lat_coord = np.tile([0.0, 0.5, 1.0], 6)
     total = float(np.sum(p))
     if total <= 0:
         return (float("nan"), float("nan"))
+    long_coord = 1.0 - np.asarray(POINT_ROW, dtype=np.float64) / (N_ROWS - 1)  # row0(足跟)->1
+    lat_coord = np.asarray(POINT_COL, dtype=np.float64) / (N_COLS - 1)
     return (float(np.dot(p, long_coord) / total), float(np.dot(p, lat_coord) / total))
