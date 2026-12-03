@@ -124,6 +124,30 @@ def test_spatial_params_refused():
     assert any("步长" in n for n in result.notes)
 
 
+def test_excel_import_keeps_zero_frames_for_swing(tmp_path):
+    """全 0 帧是 swing 证据；若按上位机回放逻辑丢弃会导致检测不到离地。"""
+    import pandas as pd
+
+    from cli import load_excel
+
+    rows = []
+    for i in range(20):
+        active = 5 <= i <= 12
+        rows.append(
+            {
+                "id": i,
+                "timestamp_ms": i * 50,
+                "foot": "左脚",
+                **{f"p{j:02d}": 1000 if active else 0 for j in range(18)},
+            }
+        )
+    path = tmp_path / "t.xlsx"
+    pd.DataFrame(rows).to_excel(path, index=False)
+    frames = load_excel(path)
+    assert len(frames) == 20, "零帧被丢弃"
+    assert sum(f.values.sum() == 0 for f in frames) == 12
+
+
 def test_standard_timestamp_disables_cross_foot_params():
     frames = synth_gait_frames(n_steps=10)
     result = extract_gait(frames, timestamp_version="standard")

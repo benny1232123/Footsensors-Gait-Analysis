@@ -1,0 +1,187 @@
+{
+  "n_contacts": 17,
+  "temporal": {
+    "stance_time_mean_ms": 355.88235294117646,
+    "stance_time_std_ms": 16.605279103876786,
+    "stride_time_mean_ms": 546.6666666666666,
+    "stride_time_cv_pct": 2.3615752111020836,
+    "cadence_spm": 109.75609756097562,
+    "swing_time_mean_ms": 190.0,
+    "duty_factor_pct": 65.19396551724138,
+    "step_time_mean_ms": 275.0,
+    "double_support_mean_ms": 81.25,
+    "stance_symmetry_ratio": 0.9980506822612085,
+    "heel_off_fraction_mean": 1.0
+  },
+  "pressure": {
+    "peak_total_g_mean": 33234.64705882353,
+    "peak_forefoot_g_mean": 16611.70588235294,
+    "peak_hindfoot_g_mean": 13966.588235294117,
+    "pti_g_ms_mean": 6029961.764705882,
+    "cop_units": "P-index normalized (0=forefoot, 1=hindfoot); cm needs physical coords"
+  },
+  "spatial": {
+    "step_length_m": null,
+    "stride_length_m": null,
+    "step_width_m": null,
+    "walking_speed_mps": null
+  },
+  "notes": [
+    "步长/步幅/步宽/步速：纯压力鞋垫无法直接测量。压力对时间积分是冲量(g·ms)，不是位移。需外加 IMU(ZUPT) 或光学动捕/测力台，或用 10MWT 秒表测速度。"
+  ],
+  "contacts": [
+    {
+      "foot": "left",
+      "start_ms": 0.0,
+      "end_ms": 400.0,
+      "duration_ms": 400.0,
+      "heel_off_ms": 400.0,
+      "peak_total_g": 31345.0,
+      "pti_g_ms": 6587200.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 300.0,
+      "end_ms": 650.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 650.0,
+      "peak_total_g": 34605.0,
+      "pti_g_ms": 5939725.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 550.0,
+      "end_ms": 900.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 900.0,
+      "peak_total_g": 29578.0,
+      "pti_g_ms": 6061475.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 850.0,
+      "end_ms": 1200.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 1200.0,
+      "peak_total_g": 35111.0,
+      "pti_g_ms": 5943025.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 1100.0,
+      "end_ms": 1450.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 1450.0,
+      "peak_total_g": 31702.0,
+      "pti_g_ms": 6109025.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 1400.0,
+      "end_ms": 1750.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 1750.0,
+      "peak_total_g": 36047.0,
+      "pti_g_ms": 5889200.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 1650.0,
+      "end_ms": 2000.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 2000.0,
+      "peak_total_g": 32866.0,
+      "pti_g_ms": 6069050.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 1950.0,
+      "end_ms": 2300.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 2300.0,
+      "peak_total_g": 34164.0,
+      "pti_g_ms": 5812625.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 2200.0,
+      "end_ms": 2550.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 2550.0,
+      "peak_total_g": 34367.0,
+      "pti_g_ms": 6098400.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 2500.0,
+      "end_ms": 2850.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 2850.0,
+      "peak_total_g": 33361.0,
+      "pti_g_ms": 5740125.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 2750.0,
+      "end_ms": 3100.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 3100.0,
+      "peak_total_g": 34880.0,
+      "pti_g_ms": 5996650.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 3000.0,
+      "end_ms": 3400.0,
+      "duration_ms": 400.0,
+      "heel_off_ms": 3400.0,
+      "peak_total_g": 31278.0,
+      "pti_g_ms": 6501750.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 3300.0,
+      "end_ms": 3650.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 3650.0,
+      "peak_total_g": 34704.0,
+      "pti_g_ms": 5908450.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 3550.0,
+      "end_ms": 3900.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 3900.0,
+      "peak_total_g": 29875.0,
+      "pti_g_ms": 6001400.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 3850.0,
+      "end_ms": 4200.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 4200.0,
+      "peak_total_g": 34600.0,
+      "pti_g_ms": 5871575.0
+    },
+    {
+      "foot": "right",
+      "start_ms": 4100.0,
+      "end_ms": 4450.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 4450.0,
+      "peak_total_g": 31349.0,
+      "pti_g_ms": 6128100.0
+    },
+    {
+      "foot": "left",
+      "start_ms": 4400.0,
+      "end_ms": 4750.0,
+      "duration_ms": 350.0,
+      "heel_off_ms": 4750.0,
+      "peak_total_g": 35157.0,
+      "pti_g_ms": 5851575.0
+    }
+  ]
+}

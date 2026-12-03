@@ -15,7 +15,13 @@ from gait import extract_gait
 EXCEL_COLUMNS = [f"p{i:02d}" for i in range(18)]
 
 
-def load_excel(path: str | Path, *, raw_resistance: bool = False, config: GaitConfig = GaitConfig()) -> list[Frame]:
+def load_excel(
+    path: str | Path,
+    *,
+    raw_resistance: bool = False,
+    config: GaitConfig = GaitConfig(),
+    drop_zero_frames: bool = False,
+) -> list[Frame]:
     """读取上位机导出的 25 列 Excel（timestamp_ms / time_local / foot / p00..p17）。"""
     import pandas as pd
 
@@ -42,8 +48,9 @@ def load_excel(path: str | Path, *, raw_resistance: bool = False, config: GaitCo
         raw = np.asarray([float(row[c]) if not pd.isna(row[c]) else 0.0 for c in p_cols], dtype=np.float64)
         if raw.size < 18:
             raw = np.pad(raw, (0, 18 - raw.size))
-        # 全 0 帧：上位机导入时跳过
-        if not np.any(raw):
+        # 全 0 帧是 swing 期证据，事件检测必须保留。
+        # 上位机"数据分析"页会跳过它们，但那是为了回放绘图，不是参数提取。
+        if drop_zero_frames and not np.any(raw):
             continue
         foot_val = str(row[foot_col]).strip().lower()
         foot = "left" if foot_val in ("left", "左脚", "左", "1") else "right"

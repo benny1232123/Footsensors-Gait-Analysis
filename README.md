@@ -17,17 +17,25 @@
 ```bash
 pip install numpy pandas pytest
 
-# 厂家标定表拟合一致性检查
+# 0. 零数据也能先跑通：生成合成 25 列 Excel（SYNTHETIC，非实测）
+python examples/make_demo_excel.py
+python src/cli.py data/demo_synthetic.xlsx --timestamp-version syncts --output data/demo_cli_out.json
+
+# 1. 厂家标定表拟合一致性检查
 python src/cli.py --calibrate data/dummy.xlsx
 
-# 从上位机 25 列 Excel 提取参数
+# 2. 从上位机 25 列 Excel 提取参数（换成你的采集文件）
 python src/cli.py data/subject01.xlsx --timestamp-version syncts --output out01.json
 
-# 自检
+# 3. 自检
 python -m pytest tests/ -q
 ```
 
 输入 Excel 需含 `timestamp_ms`、`foot`、`p00..p17`（兼容 `时间戳`/`ts`/`脚位`/`p0` 别名）。
+
+**注意**：全 0 压力帧会被**保留**——它们是 swing 期证据。上位机"数据分析"页回放时会跳过这些行，但参数提取不能跳（否则检测不到离地事件）。
+
+`--timestamp-version`：标准版采集传 `standard`（跨脚时间参数置 None）；SyncTS 版采集传 `syncts`。
 
 ## 目录
 
