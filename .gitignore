@@ -12,3 +12,6 @@ data/*.bin
 # 结果 JSON：只保留完整输出，中间产物不入库
 out*.json
 !data/out_full.json
+
+# 手机备份包（含 APK，体积大，不入库）
+data/HONOR*/
