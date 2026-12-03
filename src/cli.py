@@ -70,7 +70,7 @@ def load_excel(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="ES-18P 足底压力步态参数提取")
-    ap.add_argument("input", help="Excel (.xlsx/.csv) 或原始二进制 (.bin) 文件路径")
+    ap.add_argument("input", nargs="?", help="Excel (.xlsx/.csv) 或原始二进制 (.bin) 文件路径；--calibrate 时可省略")
     ap.add_argument("--format", choices=("excel", "raw"), default=None)
     ap.add_argument("--config", help="JSON 配置文件路径")
     ap.add_argument("--period-ms", type=int, default=None, help="原始帧流采样周期（SETT）")
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     config = GaitConfig.from_json(args.config) if args.config else GaitConfig()
     if args.body_weight_kg:
         config = replace(config, body_weight_kg=args.body_weight_kg)
-    fmt = args.format or ("raw" if args.input.lower().endswith(".bin") else "excel")
+    fmt = args.format or ("raw" if (args.input or "").lower().endswith(".bin") else "excel")
 
     if args.calibrate:
         # 厂家标定表（足底压力传感器压力曲线.xlsx）
@@ -98,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         gain, offset, r2, resid = fit_calibration(r, f)
         print(json.dumps({"gain": gain, "offset": offset, "r2": r2, "residual_std_g": float(np.std(resid))}, indent=2))
         return 0
+
+    if not args.input:
+        print("错误：需要指定输入文件（`--calibrate` 除外）", file=sys.stderr)
+        return 2
 
     if fmt == "raw":
         frames = parse_stream(Path(args.input).read_bytes(), args.period_ms or config.frame_period_ms)

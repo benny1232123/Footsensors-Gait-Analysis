@@ -37,8 +37,8 @@ pip install numpy pandas pytest
 python examples/make_demo_excel.py
 python src/cli.py data/demo_synthetic.xlsx --timestamp-version syncts --output data/demo_cli_out.json
 
-# 1. 厂家标定表拟合一致性检查
-python src/cli.py --calibrate data/dummy.xlsx
+# 1. 厂家标定表拟合一致性检查（用的是内置的 19 组 R↔F 数据，不需要输入文件）
+python src/cli.py --calibrate
 
 # 2. 从上位机 25 列 Excel/CSV 提取参数（换成你的采集文件）
 python src/cli.py data/subject01.xlsx --timestamp-version syncts --output out01.json
