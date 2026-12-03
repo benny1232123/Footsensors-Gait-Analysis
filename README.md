@@ -1,17 +1,27 @@
 # ES-18P 足底压力鞋垫 · 步态分析工具链
 
-冠拓电子 ES-18P（18 点压阻式足底压力鞋垫）的数据解析 + 步态参数提取工具。
+冠拓电子 ES-18P（18 通道压阻式足底压力鞋垫）的协议解析 + 步态参数提取工具链。
+输入设备原始 39 字节帧或上位机导出的 Excel/CSV，输出支撑时间、步频、分区负荷、
+CoP 轨迹等 30+ 项指标。
 
-**核心结论**：该鞋垫适合测**时间参数**（支撑时间、步频、步态周期）和**压力分布**；
-**步长 / 步幅 / 步宽无法从纯压力数据直接测得**，需加 IMU（ZUPT）或光学动捕。
-详见 [`docs/测试报告.md`](docs/测试报告.md)。
+![实测数据图解](docs/figs/demo_overview.png)
+
+**能测**：支撑/摆动时间、步态周期、步频、支撑相占比、左右对称性、负荷率、
+分区压力占比、足弓指数、CoP 轨迹与幅度、静态平衡。
+**不能测**：步长、步幅、步宽、步速——压力对时间的积分是冲量而非位移，
+需配 IMU（ZUPT）或在地面测距标定。详见 [`docs/测试报告.md`](docs/测试报告.md)。
+
+> 上图为 2026-12-03 本机 BLE 双脚实测（15,890 帧 / 64 次接触 / 步行段 108–166 s），
+> 由 `src/plot_report.py` 从 `data/test_2139_2141.csv` 直接生成，
+> 图中每个数字都来自这份数据，不含文献常数或合成曲线。
 
 ## 状态
 
-- ✅ 协议解析、标定换算、事件检测、参数提取：20/20 自检通过
+- ✅ 协议解析、标定换算、事件检测、参数提取：24/24 自检通过
 - ✅ 合成数据端到端验证（stance/stride/cadence 复现误差 < 2%）
-- ✅ **实物实测已完成**：15890 帧 BLE 双脚数据，57 次接触，结果见
-  [`docs/实测结果.md`](docs/实测结果.md)
+- ✅ **实物实测已完成**：15,890 帧 BLE 双脚数据，64 次接触（左 33 / 右 31），
+  结果见 [`docs/实测结果.md`](docs/实测结果.md)
+- ✅ 一页式图解生成器 `src/plot_report.py`（5 面板，见上图）
 - 📋 已跑通 30+ 个参数，完整清单见 [`docs/可测参数清单.md`](docs/可测参数清单.md)
 
 > ⚠️ **点位布局更正**：18 点的分区**不能**按 P 序号连续切段。24 点阵列是
@@ -43,6 +53,10 @@ python src/cli.py data/户外.csv --auto-segment --bridge-gaps 100
 
 # 5. 自检
 python -m pytest tests/ -q
+
+# 6. 出一页式图解（README 顶部那张）
+PYTHONPATH=src python src/plot_report.py data/test_2139_2141.csv \
+  --walk-range 108-166 --body-weight-kg 70 --out docs/figs/demo_overview.png
 ```
 
 输入 Excel/CSV 需含 `timestamp_ms`、`foot`、`p00..p17`（兼容 `时间戳`/`ts`/`脚位`/`p0` 别名）。
@@ -63,17 +77,20 @@ python -m pytest tests/ -q
 ## 目录
 
 ```
-src/es18p.py     帧解析/校验/标定换算/点位布局/分区/CoP
-src/config.py    阈值配置（JSON 覆盖，禁硬编码魔数）
-src/gait.py      事件检测 + 基础参数提取
-src/extended.py  扩展参数：触地模式/负荷率/分区PTI/静态平衡/逐点
-src/synth.py     合成信号（仅自检用，非实测）
-src/cli.py       命令行入口
-tests/           15 项自检
+src/es18p.py       帧解析/校验/标定换算/点位布局/分区/CoP
+src/config.py      阈值配置（JSON 覆盖，禁硬编码魔数）
+src/gait.py        事件检测 + 基础参数提取
+src/extended.py    扩展参数：触地模式/负荷率/分区PTI/静态平衡/逐点
+src/quality.py     链路质量判定 + 短空隙桥接
+src/plot_report.py 一页式图解（总力/点位/时序/CoP/参数表）
+src/synth.py       合成信号（仅自检用，非实测）
+src/cli.py         命令行入口
+tests/             24 项自检
 docs/测试报告.md        论文调研 + 能力边界 + 实测协议
 docs/实测结果.md        本机实测数据与结论
 docs/可测参数清单.md    还能测什么（30+ 参数，含口径与实测值）
 docs/实物使用指南.md    硬件连接/标定/采集操作
+docs/figs/              图解输出
 examples/               合成 Excel 演示
 data/                   采集数据与结果 JSON
 ```
