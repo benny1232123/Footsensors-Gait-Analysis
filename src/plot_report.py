@@ -127,6 +127,8 @@ def main(argv=None) -> int:
                 label={"left": "左脚", "right": "右脚"}[foot])
     bw = config.body_weight_kg * 1000.0
     for c in res.contacts:
+        if not c.is_complete:      # 首尾截断的接触不进统计，也不上色
+            continue
         ax.axvspan((c.start_ms - t0) / 1000, (c.end_ms - t0) / 1000,
                    color=CLR[c.foot], alpha=0.09, lw=0)
     ax.axhline(bw * config.contact_frac_bw, ls="--", lw=0.9, color="#8c949c",
@@ -134,12 +136,13 @@ def main(argv=None) -> int:
     ax.set_xlim(0, min(tt[-1], 30))
     ax.set_ylim(0, tot_max * 1.30)          # 留出顶部空间，图例不再压峰
     ax.set_xlabel("时间 (s，相对步行段起点)", fontsize=9.5)
-    ax.set_ylabel("足底总力 (g)", fontsize=9.5)
+    ax.set_ylabel("足底总力 (gf)", fontsize=9.5)
     ax.tick_params(labelsize=9)
     ax.legend(loc="upper right", fontsize=8.5, ncol=3, frameon=True,
               framealpha=0.92, edgecolor="none", borderpad=0.5, handlelength=1.6)
     ax.grid(alpha=0.22, lw=0.6)
-    panel_title(ax, f"总力曲线与支撑相切分 · {len(res.contacts)} 次接触（阴影＝判定支撑相）", "①")
+    n_used = int(res.temporal.get("n_contacts_used") or 0)
+    panel_title(ax, f"总力曲线与支撑相切分 · {n_used} 次完整接触（检出 {len(res.contacts)}，阴影＝支撑相）", "①")
 
     # ---------- (2) 24 点阵列布局与峰值 ----------
     ax = fig.add_subplot(gs[1, 0])
@@ -177,12 +180,12 @@ def main(argv=None) -> int:
     cb = fig.colorbar(im, ax=ax, fraction=0.033, pad=0.03)
     cb.ax.tick_params(labelsize=8, length=2)
     cb.outline.set_visible(False)
-    panel_title(ax, "左脚各点峰值压力 (g) 与 4 列 × 6 行布局", "②")
+    panel_title(ax, "左脚各点峰值力 (gf) 与 4 列 × 6 行布局", "②")
 
     # ---------- (3) 步态周期内分区时序 ----------
     ax = fig.add_subplot(gs[1, 1])
     fl, pl = by_foot["left"]
-    lc = [c for c in res.contacts if c.foot == "left"]
+    lc = [c for c in res.contacts if c.foot == "left" and c.is_complete]
     st = collect_stances(fl, pl, lc)
     if st:
         M = np.mean(np.stack(st), axis=0)          # (100, 18)
@@ -198,7 +201,7 @@ def main(argv=None) -> int:
         ax.set_ylim(0, ymax * 1.34)                # 顶部留白给图例
         ax.set_xlim(0, 100)
         ax.set_xlabel("支撑相进程 (%)", fontsize=9.5)
-        ax.set_ylabel("分区压力 (g)", fontsize=9.5, labelpad=6)
+        ax.set_ylabel("分区力 (gf)", fontsize=9.5, labelpad=6)
         ax.tick_params(labelsize=9)
         ax.legend(loc="upper left", fontsize=7.8, ncol=3, frameon=True,
                   framealpha=0.92, edgecolor="none", columnspacing=1.0,
@@ -271,7 +274,7 @@ def main(argv=None) -> int:
         ("步频", f"{T.get('cadence_spm', float('nan')):.1f} 步/分"),
         ("支撑相占比", f"{T.get('duty_factor_pct', float('nan')):.1f} %"),
         ("左右支撑对称比", f"{T.get('stance_symmetry_ratio', float('nan')):.3f}"),
-        ("峰值总力", f"{P.get('peak_total_g_mean', float('nan')):.0f} g "
+        ("峰值总力", f"{P.get('peak_total_g_mean', float('nan')):.0f} gf "
                     f"({P.get('peak_total_g_mean', 0) / bw:.2f} BW)"),
         ("CoP 纵向幅度", f"{P.get('cop_longitudinal_excursion_norm', float('nan')):.3f} (归一)"),
         ("步长/步幅/步速", "不可测（需 IMU 或测距）"),
@@ -293,13 +296,13 @@ def main(argv=None) -> int:
                 color="#8c949c" if muted else "#1f2328",
                 fontweight="normal" if muted else "medium")
     ax.text(0.0, 0.015, f"数据：{Path(args.input).name}｜步行段 {a:.0f}–{b:.0f} s｜"
-                        f"{len(res.contacts)} 次接触｜体重 {args.body_weight_kg:.0f} kg",
+                        f"{n_used} 次完整接触｜体重 {args.body_weight_kg:.0f} kg",
             fontsize=8, color="#8c949c", va="center")
 
     fig.text(0.055, 0.962, "ES-18P 足底压力鞋垫 · 实测数据图解", fontsize=15,
              fontweight="bold", color="#1f2328", ha="left", va="top")
     fig.text(0.055, 0.930, "洛阳冠拓 ES-18P ｜ 18 通道（24 点阵列）｜ 采样周期 20 ms ｜ "
-                           "压力单位 g（已标定）",
+                           "压力单位 gf（克力，非压强）",
              fontsize=9, color="#8c949c", ha="left", va="top")
 
     out = Path(args.out)

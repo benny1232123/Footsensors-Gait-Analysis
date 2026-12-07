@@ -67,12 +67,21 @@ CROSSTALK_ABS_MAX_G = 100.0
 
 @dataclass(frozen=True)
 class Frame:
-    """一帧解析结果。timestamp_ms 由上层分配——帧内不含时间。"""
+    """一帧解析结果。timestamp_ms 由上层分配——帧内不含时间。
+
+    values 的量纲随来源而定：
+      - 原始二进制/电阻模式：uint16 原始值（SETO=R 时是 r×10，单位 0.1 kΩ）
+      - 上位机导出的 Excel/CSV：已按 SETZ=A 逐点标定换算好的**克力 (gf)**
+
+    interpolated=True 表示该帧是 quality.bridge_short_gaps 线性插值补出来的，
+    不是真实采样；任何事件时刻（IC/TO）都必须追溯到非插值帧。
+    """
 
     timestamp_ms: int
     foot: str  # "left" / "right"
-    values: np.ndarray  # 18 点原始 uint16
+    values: np.ndarray  # 18 点：原始 uint16 或已标定 gf
     checksum_ok: bool = True
+    interpolated: bool = False
 
     @property
     def is_left(self) -> bool:
@@ -120,16 +129,35 @@ def find_frames(stream: bytes, *, verify: bool = True) -> list[bytes]:
     return out
 
 
-def parse_stream(stream: bytes, period_ms: int, *, verify: bool = True) -> list[Frame]:
-    """解析字节流并按 SETT 周期分配时间戳（手册 7.5 / 上位机手册 6.4）。
+def parse_stream(
+    stream: bytes, period_ms: int, *, verify: bool = True, timestamp_basis: str = "per_foot"
+) -> list[Frame]:
+    """解析字节流并分配时间戳。
 
-    注意：真实上位机在接收线程打戳，突发多帧按 period_ms 回推间隔避免撞车；
-    这里按流中顺序等间隔分配，适用于离线解析已保存的纯数据流。
+    timestamp_basis:
+      - "per_foot"（默认）：SETT 是**单脚**采样周期（实测 SETT=20 时同脚间隔 19 ms），
+        于是双脚交替上传时同一条流里相邻帧只隔 period/2。按脚各计一个计数器，
+        时间轴才与设备采样时刻一致。
+      - "stream"：按全流顺序 i*period 分配（旧行为）。仅当流中只有一只脚、
+        或确认 SETT 是"每条记录"的周期时才用。
+
+    注意：真实上位机在接收线程打戳，丢包后本函数无法还原真实时刻；
+    离线解析已保存的纯数据流时，这个时间轴是**标称**的，丢包会使其压缩。
     """
-    return [
-        parse_frame(raw, i * period_ms, verify=verify)
-        for i, raw in enumerate(find_frames(stream, verify=verify))
-    ]
+    raws = find_frames(stream, verify=verify)
+    if timestamp_basis not in ("per_foot", "stream"):
+        raise ValueError(f"timestamp_basis 只能是 per_foot / stream，收到 {timestamp_basis!r}")
+    counters = {"left": 0, "right": 0}
+    out: list[Frame] = []
+    for i, raw in enumerate(raws):
+        foot = "left" if raw[1] == FOOT_LEFT else "right"
+        if timestamp_basis == "per_foot":
+            ts = counters[foot] * period_ms
+            counters[foot] += 1
+        else:
+            ts = i * period_ms
+        out.append(parse_frame(raw, ts, verify=verify))
+    return out
 
 
 def resistance_kohm(raw: np.ndarray) -> np.ndarray:
@@ -138,8 +166,15 @@ def resistance_kohm(raw: np.ndarray) -> np.ndarray:
 
 
 def pressure_curve(r_kohm: np.ndarray, gain: float = DEFAULT_GAIN, offset: float = DEFAULT_OFFSET) -> np.ndarray:
-    """曲线模式（未 SETZ=A）：y = gain × (1/r) − offset，死区 3 g。"""
-    y = np.asarray(gain) / np.asarray(r_kohm) - offset
+    """曲线模式（未 SETZ=A）：y = gain × (1/r) − offset，死区 3 g。
+
+    r ≤ 0 是无效测量（未接、断线、短路），按无载输出 0，不做除零。
+    输出量纲为克力 (gf)，不是压强 (Pa)——本设备不提供受力面积，无法换算 Pa。
+    """
+    r = np.asarray(r_kohm, dtype=np.float64)
+    ok = r > 0
+    safe = np.where(ok, r, 1.0)
+    y = np.where(ok, gain / safe - offset, 0.0)
     y[(y > 0) & (y < DEADBAND_CURVE_G)] = 0.0
     return np.maximum(y, 0.0)
 
@@ -154,16 +189,20 @@ def pressure_per_point(
     """逐点标定模式（SETZ=A 后）：y = gain × (1/r − 1/r0) × scale。
 
     scale 对应 SETK 压力修正系数。死区 20 g。可选固件侧串扰抑制的数值等价实现。
+    r 或 r0 ≤ 0 视为无效测量，该点输出 0（不做除零）。
     """
     r = np.asarray(r_kohm, dtype=np.float64)
     r0 = np.asarray(r0_kohm, dtype=np.float64)
-    y = gain * (1.0 / r - 1.0 / r0) * scale
+    ok = (r > 0) & (r0 > 0)
+    safe_r = np.where(ok, r, 1.0)
+    safe_r0 = np.where(ok, r0, 1.0)
+    y = np.where(ok, gain * (1.0 / safe_r - 1.0 / safe_r0) * scale, 0.0)
     y[(y > 0) & (y < DEADBAND_PER_POINT_G)] = 0.0
     y = np.maximum(y, 0.0)
 
     if suppress_crosstalk and y.size:
         # 条件1：曲线模式下绝对值仍在全局无载线以下 -> 视为耦合，置 0
-        below_global = (gain / r - DEFAULT_OFFSET) < 0
+        below_global = (gain / safe_r - DEFAULT_OFFSET) < 0
         y[below_global & (y > 0)] = 0.0
         # 条件2：整帧峰值 >= 120g 时，其余点 < 峰值 6% 且 < 100g -> 置 0
         peak = float(np.max(y))
@@ -187,6 +226,28 @@ def fit_calibration(r_kohm: Iterable[float], force_g: Iterable[float]):
     ss_tot = float(np.sum((f - f.mean()) ** 2))
     r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else float("nan")
     return float(a), float(b), r2, np.asarray(f - pred)
+
+
+def trapz_gap_safe(t, v, *, gap_limit: float | None = None) -> float:
+    """分段梯形积分：跳过超过 gap_limit 的相邻间隔，不跨缺口伪造面积。
+
+    为什么不用 np.trapezoid：它会跨过 200–500 ms 的缺口按直线补面积，
+    等于把"没有数据的时段"当成"力按线性变化"，系统性污染冲量与负荷类指标。
+    这里只累加有相邻采样的区间，缺口处直接断开——结果是**低估**而不是虚构，
+    调用方应同时记录缺口大小，判断低估是否可接受。
+    """
+    t = np.asarray(t, dtype=np.float64)
+    v = np.asarray(v, dtype=np.float64)
+    if t.size < 2:
+        return 0.0
+    d = np.diff(t)
+    if gap_limit is None:
+        pos = d[d > 0]
+        gap_limit = 3.0 * float(np.median(pos)) if pos.size else float("inf")
+    ok = (d > 0) & (d <= gap_limit)
+    if not ok.any():
+        return 0.0
+    return float(np.sum((v[1:] + v[:-1]) / 2.0 * d * ok))
 
 
 def region_pressure(p: np.ndarray) -> dict[str, float]:

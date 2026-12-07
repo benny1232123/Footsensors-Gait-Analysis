@@ -30,10 +30,15 @@ def synth_gait_frames(
     合计 1.0，保证 18 点总和仍等于该时刻的总体力。
 
     返回帧列表，p00..p17 为压力值（g），可直接喂 extract_gait。
+
+    步频定义：cadence_spm 是**每分钟步数**。一步 = 相邻两次着地（左右交替）
+    的间隔；一个步态周期 (stride) = 同一只脚两次着地 = 2 步。
+    所以 step_ms = 60000/cadence，stride_ms = 2 × step_ms。
+    旧版把 stride 直接当 60000/cadence，生成的数据实际步频是标称值的两倍。
     """
     rng = np.random.default_rng(seed)
-    stride_ms = 60000.0 / cadence_spm  # 同脚相邻着地间隔
-    step_ms = stride_ms / 2.0
+    step_ms = 60000.0 / cadence_spm
+    stride_ms = 2.0 * step_ms
     total_ms = int(n_steps * step_ms + stride_ms)
     t = np.arange(0, total_ms, period_ms, dtype=np.float64)
 
@@ -62,10 +67,13 @@ def synth_gait_frames(
                 mu, sigma, w = point_weight(p)
                 mat[:, p] += np.where(ins, peak_g * w * (np.exp(-((uu - mu) / sigma) ** 2) + 0.10), 0.0)
 
-        mat += rng.normal(0, noise_g, size=mat.shape)
-        mat = np.maximum(mat, 0)
-        rowsum = mat.sum(axis=1)
-        mat[rowsum < 0.01 * body_weight_g] = 0.0
+        # 噪声只加在**有载荷**的帧上：真实传感器在摆动相输出 0（死区截断），
+        # 若对空载帧也叠加噪声，18 通道噪声求和后整流恒为正，
+        # 总力会在 2000 g 上下乱跳，足以反复越过释放阈值 -> 支撑相被拉成好几秒。
+        noise = rng.normal(0, noise_g, size=mat.shape) * (mat > 0)
+        rowsum_clean = mat.sum(axis=1)
+        mat = np.maximum(mat + noise, 0)
+        mat[rowsum_clean < 0.01 * body_weight_g] = 0.0
 
         for i, ts in enumerate(t):
             frames.append(Frame(timestamp_ms=float(ts), foot=foot, values=mat[i]))
