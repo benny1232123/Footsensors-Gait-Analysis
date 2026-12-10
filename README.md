@@ -3,9 +3,11 @@
 冠拓电子 ES-18P（18 通道压阻式足底压力鞋垫）的协议解析与步态参数提取工具。
 输入设备原始 39 字节帧或上位机导出的 Excel/CSV，输出时间、力、空间三类共 30 余项指标。
 
-![实测数据图解](docs/figs/demo_overview.png)
+![多动作实测汇总](docs/figs/actions_summary.png)
 
-*图为 2026-12-03 实测数据（步行段 108–166 s）由 `src/plot_report.py` 生成，图中数值均来自该份数据。*
+*图为 2026-12-10 实测汇总：A02 静立、A03 左右转移、A04 前后转移、A06 正常步行、A11 单脚侧摆，由 `src/plot_summary.py` 生成。*
+
+正常步速（A06）的单次支撑相、分区时序、CoP 轨迹与完整参数见 [一页式图解](docs/figs/demo_overview.png)（`src/plot_report.py`）。
 
 ## 能力边界
 
