@@ -9,6 +9,12 @@ data/*.csv
 data/*.bin
 !data/test_2139_2141.csv
 
+# 补采批次：整目录不入库，仅放行文档直接引用的 A02 静立参考段与 meta
+data/collect_*/
+!data/collect_20261210/
+!data/collect_20261210/A02_stand_72s.csv
+!data/collect_20261210/meta.csv
+
 # 结果 JSON：只保留完整输出，中间产物不入库
 out*.json
 !data/out_full.json
