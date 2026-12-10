@@ -620,3 +620,40 @@ def test_pressure_curve_survives_zero_resistance():
     assert y[0] == 0.0 and y[1] > 0
     z = pressure_per_point(np.array([0.0, 10.0]), np.array([10.0, 10.0]), suppress_crosstalk=False)
     assert z[0] == 0.0
+
+
+def _static_frames(per_foot_g: float, n: int = 40):
+    """构造双足静态段：每只脚合计 per_foot_g，足跟 40% / 前掌 60%。"""
+    from es18p import Frame
+
+    hind = list(REGION_POINTS["hindfoot"])
+    fore = list(REGION_POINTS["forefoot"])
+    frames = []
+    for i in range(n):
+        for foot, off in (("left", 0), ("right", 10)):
+            v = np.zeros(18)
+            v[hind] = per_foot_g * 0.4 / len(hind)
+            v[fore] = per_foot_g * 0.6 / len(fore)
+            frames.append(Frame(timestamp_ms=i * 20 + off, foot=foot, values=v))
+    return frames
+
+
+def test_static_segment_rejects_sitting_posture():
+    """静态段若只有小部分体重压在鞋垫上（坐姿），必须标为无效而不是照常给数。
+
+    实测踩坑：40–98 s 被当作"站立"，双脚合力仅 0.27 BW，负重 51/49 与 CoP
+    稳定性全部建立在坐姿上。此判定把这类窗口挡在结论之外。
+    """
+    from extended import static_balance
+
+    cfg = GaitConfig(body_weight_kg=70.0)          # 1 BW = 70 000 gf
+    stand = static_balance(_static_frames(35000.0), cfg)   # 双脚 70 000 = 1.00 BW
+    sit = static_balance(_static_frames(9500.0), cfg)      # 双脚 19 000 = 0.27 BW
+
+    assert stand["static_segment_valid"] is True
+    assert abs(stand["static_load_fraction_bw"] - 1.0) < 0.01
+    assert "static_validity_note" not in stand
+
+    assert sit["static_segment_valid"] is False
+    assert sit["static_load_fraction_bw"] < 0.30
+    assert "坐姿" in sit["static_validity_note"]

@@ -140,20 +140,34 @@ def cop_dynamics(seg: list[Frame], config: GaitConfig | None = None) -> dict:
 
 # ---------------------------------------------------------------- 静态平衡
 
-def static_balance(seg: list[Frame]) -> dict:
+def static_balance(seg: list[Frame], config: GaitConfig | None = None) -> dict:
     """静态站立/单腿站立稳定性指标。输入必须是"静止"段（受试者站着不动）。
 
     给的是压力分布类指标，不是力台级的 COP 精度——本设备 18 点、无物理坐标，
     AP/ML 只是归一网格坐标，不能直接套 Romberg 的外部常模。
+
+    先做**有效性判定**：双足站立时双脚合力应接近体重（≈1 BW）。若明显低于
+    `static_min_load_bw`，说明体重没压在鞋垫上（坐姿、半倚、或只轻放脚），
+    此时负重分配与 CoP 稳定性都不成立，必须显式标出，不能静默给数。
     """
+    config = config or GaitConfig()
     out: dict = {}
     by_foot = _split_foot(seg)
     totals = {k: float(np.mean([f.values.sum() for f in v])) for k, v in by_foot.items() if v}
+    bw_g = config.body_weight_kg * 1000.0
     if len(totals) == 2 and sum(totals.values()) > 0:
         s = sum(totals.values())
         out["weight_distribution_left_pct"] = totals["left"] / s * 100
         out["weight_distribution_right_pct"] = totals["right"] / s * 100
         out["weight_asymmetry_pct"] = abs(totals["left"] - totals["right"]) / s * 100
+        frac = s / bw_g
+        out["static_load_fraction_bw"] = float(frac)
+        out["static_segment_valid"] = bool(frac >= config.static_min_load_bw)
+        if not out["static_segment_valid"]:
+            out["static_validity_note"] = (
+                f"双脚合力仅 {frac:.2f} BW，低于 {config.static_min_load_bw:.2f} BW 门槛："
+                "该段大概不是双足站立（坐姿/半倚/只轻放脚），负重与 CoP 稳定性结论不成立"
+            )
 
     for foot, seq in by_foot.items():
         if len(seq) < 20:

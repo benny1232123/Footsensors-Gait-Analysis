@@ -58,6 +58,7 @@ python src/cli.py --calibrate
 python src/cli.py data/subject01.xlsx --timestamp-version syncts -o out01.json
 
 # 自动切分步行/静止段，输出全部扩展指标
+# 注意：静态段须双脚合力 ≥ 0.60 BW，否则判为坐姿/半倚并告警（见下）
 python src/cli.py data/subject01.xlsx --auto-segment --extended \
   --static-range 40-98 --body-weight-kg 70 -o out01_full.json
 
@@ -81,7 +82,7 @@ python -m pytest tests/ -q
 | 参数 | 说明 |
 |---|---|
 | `--auto-segment` | 按**单脚**总力变异系数切分周期性加载段与静止段，仅对最长的一段出参数；切不出时不回退整段（整段会把站立当超长支撑相） |
-| `--walk-range A-B` / `--static-range A-B` | 手动指定分析区间，单位为相对首帧的秒数 |
+| `--walk-range A-B` / `--static-range A-B` | 手动指定分析区间，单位为相对首帧的秒数；静态段先判有效性：双脚合力 < `static_min_load_bw`（默认 0.60 BW）则输出 `static_segment_valid=false` 并在 stderr 告警 |
 | `--extended` | 输出触地模式、负荷率、分区力-时间积分、CoP 轨迹、静态平衡、逐点统计 |
 | `--quality` | 输出帧率、长间隔占比、打戳方式与可用性判定；长间隔不直接等同于丢包 |
 | `--bridge-gaps MS` | 对不超过 MS 的空隙线性插值；插值帧标记 `interpolated`，不作为 IC/TO 时刻 |
@@ -119,7 +120,7 @@ src/plot_report.py 一页式图解
 src/batch_report.py 整目录批量汇总
 src/synth.py       合成信号（仅自检用）
 src/cli.py         命令行入口
-tests/             41 项自检
+tests/             42 项自检
 docs/              测试报告、实测结果、参数清单、实物使用指南、定义修正复测、补采协议
 data/              采集数据与结果 JSON
 ```
@@ -129,7 +130,7 @@ data/              采集数据与结果 JSON
 | 文件 | 内容 |
 |---|---|
 | `docs/定义修正复测.md` | F01–F13 的改法与复测前后对照 |
-| `docs/补采协议.md` | 人体动作采集：必测 2 条 / 建议 2 条 / 可选 6 条，含优先级与验收标准 |
+| `docs/补采协议.md` | 人体动作采集：必测 3 条 / 建议 2 条 / 可选 5 条，含优先级与验收标准 |
 | `docs/实测结果.md` | 本次实测的全部数字 |
 | `docs/测试报告.md` | 论文调研与能力边界 |
 | `docs/可测参数清单.md` | 30+ 参数的口径与实测值 |

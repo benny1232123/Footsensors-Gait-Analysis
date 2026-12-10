@@ -239,7 +239,10 @@ def main(argv: list[str] | None = None) -> int:
             payload["extended"] = walking_metrics(analysis_frames, config).as_dict()
             if args.static_range:
                 sa, sb = _parse_range(args.static_range)
-                payload["static"] = static_balance(slice_by_seconds(frames, sa, sb))
+                payload["static"] = static_balance(slice_by_seconds(frames, sa, sb), config)
+                note = payload["static"].get("static_validity_note")
+                if note:
+                    print(f"[警告] 静态段无效：{note}", file=sys.stderr)
 
     if quality is not None:
         payload["link_quality"] = quality
