@@ -657,3 +657,63 @@ def test_static_segment_rejects_sitting_posture():
     assert sit["static_segment_valid"] is False
     assert sit["static_load_fraction_bw"] < 0.30
     assert "坐姿" in sit["static_validity_note"]
+
+
+def test_long_stance_flags_possible_turn():
+    """转身碾转的接触会明显长于正常步，必须被点出来，而不是悄悄拉高支撑时间均值。
+
+    A06 走 10 m 往返必然转身。绕行转身（walking turn）接触时长正常，
+    原地碾转（pivot turn）脚在地面停住 1-2 s，仍落在 max_stance_ms=2000 之内、
+    会被当成"完整接触"计入统计。这里用插入承重帧模拟碾转。
+    """
+    from es18p import Frame
+
+    cfg = GaitConfig(body_weight_kg=70.0)
+    thr = cfg.contact_frac_bw * 70000.0
+    frames = synth_gait_frames(n_steps=20, period_ms=50, stance_ms=350, cadence_spm=110)
+
+    base = extract_gait(frames, cfg)
+    med = base.temporal["stance_time_median_ms"]
+    assert base.temporal["stance_time_max_ms"] < med * cfg.turn_stance_ratio
+    assert not any("转身" in n for n in base.notes)
+
+    # 找出右脚最长的一段连续承重，在中间插入 20 帧（+1000 ms）
+    right = [f for f in frames if f.foot == "right"]
+    held = [f.values.sum() > thr for f in right]
+    best, cur = (0, 0), None
+    for i, m in enumerate(held):
+        if m and cur is None:
+            cur = i
+        if cur is not None and (not m or i == len(held) - 1):
+            end = i if not m else i + 1
+            if end - cur > best[1] - best[0]:
+                best = (cur, end)
+            cur = None
+    a, b = best
+    assert b - a >= 3, f"没找到足够的承重帧：{best}"
+    mid = right[(a + b) // 2]
+
+    period, extra = 50, 20
+    new_right: list[Frame] = []
+    for f in right:
+        if f.timestamp_ms > mid.timestamp_ms:
+            new_right.append(
+                Frame(timestamp_ms=f.timestamp_ms + extra * period, foot=f.foot, values=f.values)
+            )
+        else:
+            new_right.append(f)
+        if f.timestamp_ms == mid.timestamp_ms:
+            for m in range(1, extra + 1):
+                new_right.append(
+                    Frame(timestamp_ms=mid.timestamp_ms + m * period, foot="right", values=mid.values)
+                )
+
+    frames2 = sorted(
+        [f for f in frames if f.foot == "left"] + new_right,
+        key=lambda f: (f.timestamp_ms, f.foot),
+    )
+    r = extract_gait(frames2, cfg)
+    t = r.temporal
+    assert t["stance_time_max_ms"] > t["stance_time_median_ms"] * cfg.turn_stance_ratio
+    assert t["stance_time_p95_ms"] >= t["stance_time_median_ms"]
+    assert any("转身" in n for n in r.notes), r.notes

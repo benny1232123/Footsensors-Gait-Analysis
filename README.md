@@ -120,7 +120,7 @@ src/plot_report.py 一页式图解
 src/batch_report.py 整目录批量汇总
 src/synth.py       合成信号（仅自检用）
 src/cli.py         命令行入口
-tests/             42 项自检
+tests/             43 项自检
 docs/              测试报告、实测结果、参数清单、实物使用指南、定义修正复测、补采协议
 data/              采集数据与结果 JSON
 ```

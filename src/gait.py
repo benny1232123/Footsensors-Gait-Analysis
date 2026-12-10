@@ -331,6 +331,20 @@ def extract_gait(
     stance_ms = [c.duration_ms for c in complete]
     result.temporal["stance_time_mean_ms"] = float(np.mean(stance_ms))
     result.temporal["stance_time_std_ms"] = float(np.std(stance_ms, ddof=1)) if len(stance_ms) > 1 else 0.0
+    # 分布上端：转身（尤其原地碾转）会产生超长接触，只看均值看不出来
+    stance_p95 = float(np.percentile(stance_ms, 95))
+    stance_max = float(np.max(stance_ms))
+    stance_med = float(np.median(stance_ms))
+    result.temporal["stance_time_median_ms"] = stance_med
+    result.temporal["stance_time_p95_ms"] = stance_p95
+    result.temporal["stance_time_max_ms"] = stance_max
+    if stance_med > 0 and stance_max > stance_med * config.turn_stance_ratio:
+        n_long = sum(1 for m in stance_ms if m > stance_med * config.turn_stance_ratio)
+        result.notes.append(
+            f"{n_long} 次接触时长超过中位数 {stance_med:.0f} ms 的 {config.turn_stance_ratio:g} 倍"
+            f"（最长 {stance_max:.0f} ms）。这类超长接触通常是转身碾转或停步，"
+            "会拉高支撑时间均值、抬高支撑相占比；报时间参数时宜剔除或改走直线段。"
+        )
 
     # --- 周期对：同一只脚、cycle_pos 连续（跳号说明中间有接触被剔除）---
     stride_times: list[float] = []
