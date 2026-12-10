@@ -717,6 +717,10 @@ def test_long_stance_flags_possible_turn():
     assert t["stance_time_max_ms"] > t["stance_time_median_ms"] * cfg.turn_stance_ratio
     assert t["stance_time_p95_ms"] >= t["stance_time_median_ms"]
     assert any("转身" in n for n in r.notes), r.notes
+    # 超长接触要给出具体时刻，否则无法定位转身/停步边界
+    assert t["long_contact_count"] >= 1
+    assert len(t["long_contact_start_s"]) == t["long_contact_count"]
+    assert t["long_contact_start_s"] == sorted(t["long_contact_start_s"])
 
 
 def test_parse_walk_ranges_single_and_multi():

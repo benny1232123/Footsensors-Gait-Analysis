@@ -339,10 +339,15 @@ def extract_gait(
     result.temporal["stance_time_p95_ms"] = stance_p95
     result.temporal["stance_time_max_ms"] = stance_max
     if stance_med > 0 and stance_max > stance_med * config.turn_stance_ratio:
-        n_long = sum(1 for m in stance_ms if m > stance_med * config.turn_stance_ratio)
+        long_c = [c for c in complete if c.duration_ms > stance_med * config.turn_stance_ratio]
+        t0 = frames[0].timestamp_ms if frames else 0
+        result.temporal["long_contact_count"] = len(long_c)
+        result.temporal["long_contact_start_s"] = [
+            round((c.start_ms - t0) / 1000.0, 2) for c in sorted(long_c, key=lambda c: c.start_ms)
+        ]
         result.notes.append(
-            f"{n_long} 次接触时长超过中位数 {stance_med:.0f} ms 的 {config.turn_stance_ratio:g} 倍"
-            f"（最长 {stance_max:.0f} ms）。这类超长接触通常是转身碾转或停步，"
+            f"{len(long_c)} 次接触时长超过中位数 {stance_med:.0f} ms 的 {config.turn_stance_ratio:g} 倍"
+            f"（最长 {stance_max:.0f} ms，起点见 `long_contact_start_s`）。这类超长接触通常是转身碾转或停步，"
             "会拉高支撑时间均值、抬高支撑相占比；报时间参数时宜剔除或改走直线段。"
         )
 
