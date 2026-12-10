@@ -82,7 +82,7 @@ python -m pytest tests/ -q
 | 参数 | 说明 |
 |---|---|
 | `--auto-segment` | 按**单脚**总力变异系数切分周期性加载段与静止段，仅对最长的一段出参数；切不出时不回退整段（整段会把站立当超长支撑相） |
-| `--walk-range A-B` / `--static-range A-B` | 手动指定分析区间，单位为相对首帧的秒数；静态段先判有效性：双脚合力 < `static_min_load_bw`（默认 0.60 BW）则输出 `static_segment_valid=false` 并在 stderr 告警 |
+| `--walk-range A-B` / `--static-range A-B` | 手动指定分析区间，单位为相对首帧的秒数；`--walk-range` 支持多段拼接 `3.2-6.8,11.4-15.0`，用于短场地往返时只取每趟单程的中段；静态段先判有效性：双脚合力 < `static_min_load_bw`（默认 0.60 BW）则输出 `static_segment_valid=false` 并在 stderr 告警 |
 | `--extended` | 输出触地模式、负荷率、分区力-时间积分、CoP 轨迹、静态平衡、逐点统计 |
 | `--quality` | 输出帧率、长间隔占比、打戳方式与可用性判定；长间隔不直接等同于丢包 |
 | `--bridge-gaps MS` | 对不超过 MS 的空隙线性插值；插值帧标记 `interpolated`，不作为 IC/TO 时刻 |
@@ -120,7 +120,7 @@ src/plot_report.py 一页式图解
 src/batch_report.py 整目录批量汇总
 src/synth.py       合成信号（仅自检用）
 src/cli.py         命令行入口
-tests/             43 项自检
+tests/             45 项自检
 docs/              测试报告、实测结果、参数清单、实物使用指南、定义修正复测、补采协议
 data/              采集数据与结果 JSON
 ```

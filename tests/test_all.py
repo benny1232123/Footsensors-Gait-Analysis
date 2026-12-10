@@ -717,3 +717,37 @@ def test_long_stance_flags_possible_turn():
     assert t["stance_time_max_ms"] > t["stance_time_median_ms"] * cfg.turn_stance_ratio
     assert t["stance_time_p95_ms"] >= t["stance_time_median_ms"]
     assert any("转身" in n for n in r.notes), r.notes
+
+
+def test_parse_walk_ranges_single_and_multi():
+    """短场地往返需要多区间拼接；单区间必须仍然兼容旧写法。"""
+    from cli import _parse_ranges
+
+    assert _parse_ranges("108-164") == [(108.0, 164.0)]
+    assert _parse_ranges("3.2-6.8,11.4-15.0") == [(3.2, 6.8), (11.4, 15.0)]
+    assert _parse_ranges("3.2-6.8; 11.4-15.0") == [(3.2, 6.8), (11.4, 15.0)]
+    for bad in ("108", "164-108", "", "a-b"):
+        try:
+            _parse_ranges(bad)
+        except SystemExit:
+            continue
+        raise AssertionError(f"应拒绝非法区间: {bad!r}")
+
+
+def test_slice_by_ranges_drops_turn_gap():
+    """拼接多段时，段间空洞必须被剔除，不能被当成连续采样。"""
+    from extended import slice_by_ranges, slice_by_seconds
+
+    frames = synth_gait_frames(n_steps=24, period_ms=50, stance_ms=350, cadence_spm=110)
+    t0 = frames[0].timestamp_ms
+    picked = slice_by_ranges(frames, [(1.0, 2.0), (4.0, 5.0)])
+
+    assert picked, "多区间未取到帧"
+    assert picked == sorted(picked, key=lambda f: (f.timestamp_ms, f.foot))
+    rel = [(f.timestamp_ms - t0) / 1000.0 for f in picked]
+    assert min(rel) >= 1.0 and max(rel) < 5.0
+    assert not [x for x in rel if 2.0 <= x < 4.0], "2-4 s 空洞应被完全剔除"
+    # 单区间行为必须与 slice_by_seconds 相同
+    a = slice_by_ranges(frames, [(1.0, 2.0)])
+    b = slice_by_seconds(frames, 1.0, 2.0)
+    assert [f.timestamp_ms for f in a] == [f.timestamp_ms for f in b]

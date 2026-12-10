@@ -546,6 +546,27 @@ def slice_by_seconds(frames: list[Frame], start_s: float, end_s: float) -> list[
     return [f for f in frames if start_s * 1000 <= (f.timestamp_ms - t0) < end_s * 1000]
 
 
+def slice_by_ranges(frames: list[Frame], ranges: list[tuple[float, float]]) -> list[Frame]:
+    """按多个「相对首帧的秒数」区间取帧，段间空洞直接丢掉（不重设时间戳）。
+
+    用途：宿舍/室内场地不够 10 m 时走 5 m 往返，转身段必须排除。
+    只取每趟单程的中段、拼起来分析，比整段算更接近稳态步态。
+
+    段间大空洞会让跨段接触成为首尾截断接触（自动不计入统计），
+    跨段的同脚间隔也远超 max_stride_ms 而被跳过，所以拼接是安全的。
+    """
+    if not frames:
+        return []
+    t0 = frames[0].timestamp_ms
+    picked: list[Frame] = []
+    for start_s, end_s in ranges:
+        picked.extend(
+            f for f in frames if start_s * 1000 <= (f.timestamp_ms - t0) < end_s * 1000
+        )
+    picked.sort(key=lambda f: (f.timestamp_ms, f.foot))
+    return picked
+
+
 def per_point_summary(frames: list[Frame], config: GaitConfig = GaitConfig()) -> dict:
     """逐点统计：均值、峰值、承重帧平均、峰值时刻、横向/纵向坐标。"""
     out: dict = {}

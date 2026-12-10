@@ -12,7 +12,14 @@ import numpy as np
 
 from config import GaitConfig
 from es18p import Frame, fit_calibration, parse_stream, pressure_curve
-from extended import SEGMENT_NOTE, segment_by_activity, slice_by_seconds, static_balance, walking_metrics
+from extended import (
+    SEGMENT_NOTE,
+    segment_by_activity,
+    slice_by_ranges,
+    slice_by_seconds,
+    static_balance,
+    walking_metrics,
+)
 from gait import extract_gait
 from quality import bridge_short_gaps, link_quality
 
@@ -151,7 +158,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--calibrate", action="store_true", help="用内置压力曲线表拟合标定系数")
     ap.add_argument("--extended", action="store_true", help="额外输出扩展指标（触地模式/负荷率/分区PTI/静态平衡/逐点）")
     ap.add_argument("--auto-segment", action="store_true", help="按总力 CV 自动切步行/静止段，只对步行段出参数")
-    ap.add_argument("--walk-range", help="手动指定步行段，相对首帧秒数，如 108-164")
+    ap.add_argument(
+        "--walk-range",
+        help="手动指定步行段，相对首帧秒数：单段 108-164，或多段拼接 3.2-6.8,11.4-15.0",
+    )
     ap.add_argument("--static-range", help="手动指定静止段，相对首帧秒数，如 40-98")
     ap.add_argument("--body-weight-kg", type=float, default=None, help="受试者体重，用于 %BW 阈值（默认取配置 70）")
     ap.add_argument("--quality", action="store_true", help="输出链路质量报告（帧率/空隙/打戳方式）；户外 BLE 采集后先跑这个")
@@ -200,9 +210,17 @@ def main(argv: list[str] | None = None) -> int:
     analysis_frames = frames
     segmentation: dict = {"mode": "whole", "note": "整段分析，未分段；站立/停顿会被当成超长支撑相"}
     if args.walk_range:
-        a, b = _parse_range(args.walk_range)
-        analysis_frames = slice_by_seconds(frames, a, b)
-        segmentation = {"mode": "manual", "walk_range_s": [a, b], "n_frames": len(analysis_frames)}
+        ranges = _parse_ranges(args.walk_range)
+        analysis_frames = slice_by_ranges(frames, ranges)
+        segmentation = {
+            "mode": "manual" if len(ranges) == 1 else "manual_multi",
+            "walk_range_s": [list(r) for r in ranges] if len(ranges) > 1 else list(ranges[0]),
+            "n_frames": len(analysis_frames),
+        }
+        if len(ranges) > 1:
+            segmentation["note"] = (
+                "多区间拼接：段间空洞不参与接触与周期统计，跨段接触按首尾截断剔除。"
+            )
     elif args.auto_segment:
         segs = segment_by_activity(frames)
         walks = [s for s in segs if s["label"] == "walk"]
@@ -266,6 +284,31 @@ def _parse_range(s: str) -> tuple[float, float]:
         return float(a), float(b)
     except ValueError as e:
         raise SystemExit(f"--walk-range/--static-range 需要 `起-止` 秒数，例如 108-164，收到: {s}") from e
+
+
+def _parse_ranges(s: str) -> list[tuple[float, float]]:
+    """解析单区间 `108-164`，或多区间 `3.2-6.8,11.4-15.0`（逗号分隔）。
+
+    多区间用于短场地往返：只取每趟单程的稳态中段，剔掉起停与转身。
+    """
+    out: list[tuple[float, float]] = []
+    for chunk in s.replace(";", ",").replace("，", ",").split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            a, b = chunk.split("-")
+            a_f, b_f = float(a), float(b)
+        except ValueError as e:
+            raise SystemExit(
+                f"区间需为 `起-止` 秒数，多段用逗号分隔，例如 108-164 或 3.2-6.8,11.4-15.0，收到: {chunk}"
+            ) from e
+        if b_f <= a_f:
+            raise SystemExit(f"区间起止颠倒: {chunk}")
+        out.append((a_f, b_f))
+    if not out:
+        raise SystemExit(f"未解析出任何区间: {s}")
+    return out
 
 
 if __name__ == "__main__":
