@@ -5,7 +5,7 @@
 
 ![多动作实测汇总](docs/figs/actions_summary.png)
 
-*图为 2026-12-10 实测汇总：A02 静立、A03 左右转移、A04 前后转移、A06 正常步行、A11 单脚侧摆，由 `src/plot_summary.py` 生成。*
+*图为 2026-12-10 全动作实测汇总：A01–A12 各一面板（A07/A08、A10 由 A06 数据提取生成），由 `src/plot_summary.py` 生成。*
 
 正常步速（A06）的单次支撑相、分区时序、CoP 轨迹与完整参数见 [一页式图解](docs/figs/demo_overview.png)（`src/plot_report.py`）。
 
