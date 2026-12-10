@@ -29,17 +29,17 @@ ZUPT 推算，或在地面测量距离后按步数标定。跨脚时间参数（
 
 | 指标 | 左 | 右 |
 |---|---|---|
-| 支撑时间 | 1069.8 ± 264.9 ms | 1153.0 ± 265.5 ms |
-| 支撑相占比（逐周期 stance/stride 平均） | 62.9% | 67.7% |
-| 步态周期 / 步频 | 1702 ms / 70.5 步/分 | 1645 ms / 73.0 步/分 |
-| 分区承重占比（足跟/中足/前掌） | 42.1 / 22.4 / 35.5 % | 47.3 / 18.3 / 34.4 % |
+| 支撑时间 | 1078.3 ± 262.6 ms | 1186.7 ± 269.5 ms |
+| 支撑相占比（逐周期 stance/stride 平均） | 63.0% | 67.9% |
+| 步态周期 / 步频 | 1678 ms / 71.5 步/分 | 1656 ms / 72.5 步/分 |
+| 分区承重占比（足跟/中足/前掌） | 42.2 / 22.4 / 35.5 % | 47.2 / 18.2 / 34.5 % |
 | 负荷率（中位，有效接触数 15 / 9） | 1267 N/s | 852 N/s |
 | 足弓指数 | 0.224 | 0.183 |
 
-合并口径：支撑时间 1110.1 ± 266.3 ms，步态周期 1675.2 ms（CV 16.6%），步频 71.6 步/分，
-左右支撑对称比 0.928。该时长内为慢速踩踏而非正常步行，时间参数反映的是动作本身。
-峰值总力 0.84 / 0.77 BW（受试者 ≈57.5 kg），慢速踩踏达不到正常步行的 1.1–1.3 BW 属动作特性；
-静立实测 1.09 BW，绝对力量级误差约 ±10%，比例类指标不受影响。
+合并口径：支撑时间 1130.8 ± 269.4 ms，步态周期 1677.7 ms（CV 16.5%），步频 71.5 步/分，
+左右支撑对称比 0.909。该时长内为慢速踩踏而非正常步行，时间参数反映的是动作本身。
+峰值总力 0.81 / 0.74 BW（受试者 60 kg），慢速踩踏达不到正常步行的 1.1–1.3 BW 属动作特性；
+静立实测 **1.04 BW**（偏差 +4%），绝对力量级已可信，比例类指标同样不受影响。
 
 
 ## 安装
@@ -60,18 +60,18 @@ python src/cli.py data/subject01.xlsx --timestamp-version syncts -o out01.json
 # 自动切分步行/静止段，输出全部扩展指标
 # 注意：静态段须双脚合力 ≥ 0.60 BW，否则判为坐姿/半倚并告警（见下）
 python src/cli.py data/subject01.xlsx --auto-segment --extended \
-  --static-range 40-98 --body-weight-kg 70 -o out01_full.json
+  --static-range 40-98 --body-weight-kg 60 -o out01_full.json
 
 # BLE 采集后先查链路质量，再判断参数可信度
 python src/cli.py data/field.csv --quality --period-ms 20
 
 # 生成图解
 PYTHONPATH=src python src/plot_report.py data/test_2139_2141.csv \
-  --walk-range 108-166 --body-weight-kg 70 -o docs/figs/demo_overview.png
+  --walk-range 108-166 --body-weight-kg 60 -o docs/figs/demo_overview.png
 
 # 整目录批量：每条记录一行汇总表
 PYTHONPATH=src python src/batch_report.py data/collect_20261207 \
-  --body-weight-kg 70 --period-ms 20 -o out/summary.csv
+  --body-weight-kg 60 --period-ms 20 -o out/summary.csv
 
 # 自检
 python -m pytest tests/ -q
