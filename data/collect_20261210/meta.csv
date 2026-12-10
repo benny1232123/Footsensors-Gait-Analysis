@@ -1,3 +1,4 @@
 ﻿file,action,subject_weight_kg,distance_m,steps,seconds,note
 A02_stand_72s.csv,A02,60,,,,79.7s，双脚站立；右脚步点缺失12.8%
 A05_step_44s.csv,A05,60,,,,43.5s，步频117.4未达100±5；右脚步点缺失27.6%
+A06_walk_41s.csv,A06,60,,,,44.6s；鞋37-38s脱落且全程偏低（峰值0.82BW），不合格，需重录
