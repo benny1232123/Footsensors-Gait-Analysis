@@ -5,9 +5,9 @@
 
 ![多动作实测汇总](docs/figs/actions_summary.png)
 
-*图为 2026-12-10 全动作实测汇总：A01–A12 各一面板（A07/A08、A10 由 A06 数据提取生成），由 `src/plot_summary.py` 生成。*
+*A01–A12 全动作汇总；A07/A08、A10 由 A06 数据提取生成。*
 
-正常步速（A06）的单次支撑相、分区时序、CoP 轨迹与完整参数见 [一页式图解](docs/figs/demo_overview.png)（`src/plot_report.py`）。
+正常步速单次支撑相、分区时序、CoP 轨迹见 [一页式图解](docs/figs/demo_overview.png)。
 
 ## 能力边界
 
@@ -18,12 +18,11 @@
 | 空间 | CoP 轨迹与幅度、分区承重占比、左右对称性、静态平衡 |
 | **不可测** | **步长、步幅、步宽、步速** |
 
-量纲说明：出力值是**克力 gf**，不是压强。设备不给各点受力面积，因此没有 Pa、也没有 cm²，
-承重范围只能报"承重点数"。CoP 为归一网格坐标，换算毫米需要各点间距。
+出力值为**克力 gf**，非压强；无受力面积，故无 Pa/cm²，承重范围以"承重点数"表示。
+CoP 为归一网格坐标，换算毫米需点位间距。
 
-力对时间的积分是冲量而非位移，纯压力鞋垫无法给出距离类参数。补足方式：加 IMU 做
-ZUPT 推算，或在地面测量距离后按步数标定。跨脚时间参数（step time、双支撑）需
-同步时间戳版固件，标准版会将相应字段置 `null`。
+力-时间积分是冲量而非位移，距离类参数需外接 IMU（ZUPT）或测距标定。跨脚时间参数
+（step time、双支撑）需 SyncTS 固件，标准版置 `null`。
 
 ## 实测结果
 
@@ -79,11 +78,8 @@ PYTHONPATH=src python src/plot_report.py data/test_2139_2141.csv \
   --walk-range 108-166 --body-weight-kg 60 -o docs/figs/demo_overview.png
 
 # 整目录批量：每条记录一行汇总表
-PYTHONPATH=src python src/batch_report.py data/collect_20261207 \
+PYTHONPATH=src python src/batch_report.py data/collect_20261210 \
   --body-weight-kg 60 --period-ms 20 -o out/summary.csv
-
-# 自检
-python -m pytest tests/ -q
 ```
 
 ### 参数
@@ -127,10 +123,10 @@ src/extended.py    扩展指标：触地模式、负荷率、分区力-时间积
 src/quality.py     链路质量判定与短空隙桥接
 src/plot_report.py 一页式图解
 src/batch_report.py 整目录批量汇总
-src/synth.py       合成信号（仅自检用）
+src/synth.py       合成信号
 src/cli.py         命令行入口
-tests/             45 项自检
-docs/              测试报告、实测结果、参数清单、实物使用指南、定义修正复测、补采协议
+tests/             自检用例
+docs/              实测结果、参数清单、实物使用指南、补采协议
 data/              采集数据与结果 JSON
 ```
 
@@ -138,12 +134,10 @@ data/              采集数据与结果 JSON
 
 | 文件 | 内容 |
 |---|---|
-| `docs/定义修正复测.md` | F01–F13 的改法与复测前后对照 |
-| `docs/补采协议.md` | 人体动作采集协议：验收标准、实测台账、绝对力口径约定（§2.1）、由现有数据提取的 5 条动作（§2.2）；全部动作已闭环 |
-| `docs/实测结果.md` | 本次实测的全部数字 |
-| `docs/测试报告.md` | 论文调研与能力边界 |
-| `docs/可测参数清单.md` | 30+ 参数的口径与实测值 |
-| `docs/实物使用指南.md` | 连接、标定、采集操作 |
+| `docs/补采协议.md` | 采集协议、验收标准、实测台账、口径约定（§2.1）、数据提取（§2.2） |
+| `docs/实测结果.md` | 实测数据 |
+| `docs/可测参数清单.md` | 参数口径与实测值 |
+| `docs/实物使用指南.md` | 连接、标定、采集 |
 
 ## 许可
 
