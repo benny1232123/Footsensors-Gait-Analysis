@@ -53,7 +53,10 @@ CoP 为归一网格坐标，换算毫米需点位间距。
 ## 安装
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # numpy / pandas / matplotlib / pytest
+
+# 自检（协议解析、标定换算、事件检测、空间参数拒绝逻辑）
+python -m pytest tests -q
 ```
 
 ## 使用
@@ -116,18 +119,22 @@ row0 为足跟、row5 为趾端；分区点数足跟 4、中足 6、前掌 8。
 ## 目录
 
 ```
-src/es18p.py       帧解析、校验、标定换算、点位布局、CoP
-src/config.py      阈值配置（支持 JSON 覆盖）
-src/gait.py        事件检测（滞回 + 连续帧防抖）与基础参数
-src/extended.py    扩展指标：触地模式、负荷率、分区力-时间积分、静态平衡、逐点
-src/quality.py     链路质量判定与短空隙桥接
-src/plot_report.py 一页式图解
+src/es18p.py        帧解析、校验、标定换算、点位布局、CoP（39 字节帧 / SETO=R 电阻输入）
+src/config.py       阈值配置（默认值见 config/default.json，支持 --config JSON 覆盖）
+src/gait.py         事件检测（滞回 + 连续帧防抖）与基础参数
+src/extended.py     扩展指标：触地模式、负荷率、分区力-时间积分、静态平衡、逐点
+src/quality.py      链路质量判定与短空隙桥接
+src/plot_report.py  一页式图解
+src/plot_summary.py 多动作汇总图
 src/batch_report.py 整目录批量汇总
-src/synth.py       合成信号
-src/cli.py         命令行入口
-tests/             自检用例
-docs/              实测结果、参数清单、实物使用指南、补采协议
-data/              采集数据与结果 JSON
+src/synth.py        合成信号
+src/cli.py          命令行入口
+tests/test_all.py   自检用例（pytest）
+examples/           示例数据生成（make_demo_excel.py）
+docs/               实测结果、参数清单、实物使用指南、补采协议、定义修正复测、测试报告
+data/               采集数据与结果 JSON（collect_*/ 为补采批次）
+config/default.json 默认阈值（frame_period_ms=50、contact/release BW 分数等）
+out/                分析中间产物（不入库）
 ```
 
 ## 文档
@@ -135,10 +142,12 @@ data/              采集数据与结果 JSON
 | 文件 | 内容 |
 |---|---|
 | `docs/补采协议.md` | 采集协议、验收标准、实测台账、口径约定（§2.1）、数据提取（§2.2） |
-| `docs/实测结果.md` | 实测数据 |
+| `docs/实测结果.md` | 实测数据（含 BLE 链路质量与 v1.2 定义修正后参数） |
+| `docs/定义修正复测.md` | 步频/支撑相占比/接触数/PTI 口径修正的前后差异说明 |
 | `docs/可测参数清单.md` | 参数口径与实测值 |
 | `docs/实物使用指南.md` | 连接、标定、采集 |
+| `docs/测试报告.md` | 自检测试记录 |
 
 ## 许可
 
-MIT
+MIT（Copyright (c) 2026 benny1232123），详见 [LICENSE](LICENSE)。
